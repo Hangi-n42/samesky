@@ -7,6 +7,7 @@ import { deck, draw, toBlob, zip, SIZES, STYLES } from './cards.js';
 import { demoData } from './demo.js';
 import { check, extractTrip, normalize, estimate, ITEM_TYPES, addDays } from '../core/format.js';
 import { keysFromHash, linkHash, unpackLink } from '../core/crypto.js';
+import { swapped } from '../core/weather.js';
 import { shiftDay, changesOf } from '../core/shift.js';
 import { kindOf } from '../core/records.js';
 import { RELAYS } from '../core/sync.js';
@@ -27,6 +28,7 @@ function paint() {
   document.title = `${S.trip.title || T('여행', 'Trip')} · Same Sky`;
   fillPhotos(app);
   skyForView();
+  if (S.view === 'home' || S.view === 'days') M.freshWeather();
   const on = $('.strip [aria-current=true]'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.clientWidth / 2 + 24;
 }
 async function fillPhotos(root) {
@@ -276,12 +278,20 @@ function detail(id, from) {
     ${p?.name ? html`<div class="placebox">${icon('map')}<span><strong>${p.name}</strong>${it.move ? html`<small>${V.MOVES[it.move.mode]}${it.move.minutes ? ` ${V.mins(it.move.minutes)}` : ''}</small>` : ''}${it.closes ? html`<small>${T(`${it.closes}에 문을 닫아요`, `Shuts at ${it.closes}`)}</small>` : ''}</span></div><div class="duo"><a class="btn" href="${V.mapUrl(p)}" target="_blank" rel="noopener noreferrer">${icon('map')}${T('지도', 'Map')}</a><a class="btn main" href="${V.wayUrl(p)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a></div>` : ''}
     ${code ? html`<div class="chips">${code}</div>` : ''}
     ${it.cost ? html`<div class="fact"><b>${V.costText(it.cost)}</b><span>${it.cost.for === 'group' ? T('일행 전체', 'for the group') : T('한 사람', 'per person')} · ${costNote(it.cost)}</span></div>` : ''}
-    ${it.alt ? html`<div class="planb"><small>${icon('shuffle')}${T('플랜 B', 'Plan B')}</small><strong>${it.alt.title}</strong>${it.alt.note ? html`<p>${it.alt.note}</p>` : ''}</div>` : ''}
+    ${it.alt ? html`<div class="planb"><small>${icon('shuffle')}${it.alt.was ? T('원래 일정', 'Original stop') : T('플랜 B', 'Plan B')}</small><strong>${it.alt.title}</strong>${it.alt.note ? html`<p>${it.alt.note}</p>` : ''}${canEdit() ? html`<button class="btn sm" data-swap>${it.alt.was ? T('원래대로 바꾸기', 'Swap back') : T('이걸로 바꾸기', 'Use this instead')}</button>` : ''}</div>` : ''}
     ${safeUrl(it.link) ? html`<a class="btn" href="${it.link}" target="_blank" rel="noopener noreferrer">${icon('link')}${T('자세한 정보', 'More information')}</a>` : ''}
     ${canEdit() ? html`<div class="duo end"><button class="btn" data-edit>${icon('edit')}${T('고치기', 'Edit')}</button><button class="btn" data-rec>${icon('camera')}${T('기록 남기기', 'Add a record')}</button></div>` : ''}`, { from });
   const next = f => { d.close(); d.remove(); f(); };
   if ($('[data-keep]', d)) $('[data-keep]', d).onclick = e => { e.stopPropagation(); next(() => keep(stop.refs)); };
+  if ($('[data-swap]', d)) $('[data-swap]', d).onclick = () => { d.shut(); swap(id); };
   if ($('[data-edit]', d)) { $('[data-edit]', d).onclick = () => next(() => editItem(it, day)); $('[data-rec]', d).onclick = () => next(() => record(S.trip.days.indexOf(day))); }
+}
+/** Plan B takes the stop's place at the same time; the stop waits where plan B was. */
+function swap(id) {
+  const { it } = findItem(id); if (!it?.alt || !canEdit()) return;
+  const part = swapped(it), back = Object.fromEntries(Object.keys(part).map(k => [k, it[k]]));
+  M.patch('item:' + id, part);
+  toast(T(`‘${part.title}’으로 바꿨어요`, `Now “${part.title}”`), { action: T('되돌리기', 'Undo'), run: () => { if (findItem(id).it?.title === part.title) M.patch('item:' + id, back); } });
 }
 const CURS = () => [...new Set([S.trip.currency, ...Object.keys(S.trip.rates || {})])];
 function editItem(it, day) {
@@ -610,7 +620,7 @@ function history_() {
 const sources = () => sheet(html`<h2>${T('참고한 자료', 'Sources')}</h2><p>${T('가격과 영업시간은 바뀔 수 있어요. 예약 전에 다시 확인하세요.', 'Prices and hours change. Check again before you book.')}</p><ul class="says">${S.trip.sources.map(s => html`<li>${safeUrl(s.url) ? html`<a href="${s.url}" target="_blank" rel="noopener noreferrer"><strong>${s.title || s.url.split('/')[2]}</strong>${s.checked ? html`<small>${T(`${fmtDate(s.checked)} 확인`, `Checked ${fmtDate(s.checked)}`)}</small>` : ''}</a>` : s.title}</li>`)}</ul>`);
 function settings() {
   const c = S.cur, d = sheet(html`<h2>${T('언어, 백업, 저장 방식', 'Language, backup, storage')}</h2><div class="duo"><button class="btn" data-act="lang">${icon('globe')}${lang === 'ko' ? 'English' : '한국어'}</button><button class="btn" data-backup>${icon('download')}${T('파일로 받기', 'Save as a file')}</button></div>
-    <p>${T('여행은 이 기기에 먼저 저장되고, 암호화해서 공개 중계 서버 여러 곳에 같이 올라가요. 서버는 내용을 읽을 수 없지만 영원히 보관한다고 약속하지도 않아요. 일행 중 한 명이라도 사이트를 열면 빠진 글과 일정을 다시 채워요. 사진은 다시 채우지 않으니 원본을 꼭 남겨 두고, 중요한 여행은 파일로도 받아 두세요. 그 파일에는 예약번호와 쓴 돈도 들어 있으니 다른 사람에게 보내지 마세요. 받은 파일을 시작 화면의 ‘AI의 답을 이미 받았어요’에 넣으면 되살릴 수 있어요.', 'A trip is saved on this device first, then encrypted and copied to several public relays. They cannot read it, but they do not promise to keep it forever either. Whenever anyone in the group opens the site, missing plans and notes are restored. Photos are not, so keep the originals, and save important trips as a file too. That file also holds booking codes and spending, so do not send it to anyone. To bring a file back, use “I already have an answer” on the start page.')}</p>
+    <p>${T('여행은 이 기기에 먼저 저장되고, 암호화해서 공개 중계 서버 여러 곳에 같이 올라가요. 서버는 내용을 읽을 수 없지만 영원히 보관한다고 약속하지도 않아요. 여행이 가까워지면 예보를 받으려고 대략의 위치(약 10km)만 날씨 서비스 Open-Meteo에 보내요. 날짜와 이름은 보내지 않아요. 일행 중 한 명이라도 사이트를 열면 빠진 글과 일정을 다시 채워요. 사진은 다시 채우지 않으니 원본을 꼭 남겨 두고, 중요한 여행은 파일로도 받아 두세요. 그 파일에는 예약번호와 쓴 돈도 들어 있으니 다른 사람에게 보내지 마세요. 받은 파일을 시작 화면의 ‘AI의 답을 이미 받았어요’에 넣으면 되살릴 수 있어요.', 'A trip is saved on this device first, then encrypted and copied to several public relays. They cannot read it, but they do not promise to keep it forever either. Near and during the trip, the rough area (about 10 km) goes to the Open-Meteo weather service for the forecast, without dates or names. Whenever anyone in the group opens the site, missing plans and notes are restored. Photos are not, so keep the originals, and save important trips as a file too. That file also holds booking codes and spending, so do not send it to anyone. To bring a file back, use “I already have an answer” on the start page.')}</p>
     ${c.demo ? '' : html`<details><summary>${T('중계 서버', 'Relays')}</summary><ul class="relays">${(S.sync?.relays || []).map(r => html`<li>${icon(r.up ? 'cloud' : 'cloudoff')}${r.url.replace('wss://', '')}</li>`)}</ul>${canEdit() ? html`<label>${T('직접 정하기 (한 줄에 하나)', 'Use your own (one per line)')}<textarea name="relays" rows="3" placeholder="${RELAYS[0]}">${(c.relays || []).join('\n')}</textarea></label><button class="btn" data-relays>${T('바꾸고 새 링크 만들기', 'Change and get a new link')}</button>` : ''}</details>
     <button class="btn quiet" data-leave>${icon('trash')}${T('이 기기에서만 지우기', 'Remove from this device')}</button>`}`);
   $('[data-backup]', d).onclick = async () => {
@@ -681,7 +691,7 @@ function studio() {
 // ---------- taps ----------
 const ACTS = {
   trips: () => { history.pushState({}, '', BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), find: b => stays(null, part('booking:' + b.dataset.v)), ai: askAi, history: history_, sources, settings, studio,
-  spend: () => spend(), additem: () => editItem(), paste: () => { keepDraft(); paste(); }, clip: () => fromClipboard(), again: () => { asked.set(null); keepDraft(); start(); }, record: b => record(+b.dataset.day), late: b => late(+b.dataset.day), tick: b => tick(b.dataset.k),
+  spend: () => spend(), additem: () => editItem(), paste: () => { keepDraft(); paste(); }, clip: () => fromClipboard(), again: () => { asked.set(null); keepDraft(); start(); }, record: b => record(+b.dataset.day), late: b => late(+b.dataset.day), swap: b => swap(b.dataset.id), keepplan: b => M.keepPlan(b.dataset.id), tick: b => tick(b.dataset.k),
   like: b => { if (!canEdit()) return; const k = `vote:${b.dataset.id}~${S.cur.me}`; if (!S.cur.me) return (greeted = false, welcome()); const on = S.cur.records.get(k)?.v; M.write(k, on ? null : { v: 1 }); },
   phase: b => { S.demoPhase = b.dataset.v; S.view = 'home'; S.day = null; morph(paint); }, lang: () => { keepDraft(); setLang(lang === 'ko' ? 'en' : 'ko'); location.reload(); },
   demo: () => { history.pushState({ view: 'home' }, '', '#demo'); route(); },

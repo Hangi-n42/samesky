@@ -1,7 +1,7 @@
 // Opens without a network after one visit. The page asks the network first, so a new version shows up on the next load.
 const CACHE = 'samesky-7';
 const SHELL = ['./', 'style.css', 'fonts/wanted-sans.css', 'icons/icon.svg', 'manifest.webmanifest', 'vendor/secp256k1.js',
-  ...['main', 'lib', 'icons', 'sky', 'state', 'db', 'views', 'cards', 'demo'].map(f => `app/${f}.js`), ...['format', 'rank', 'records', 'crypto', 'sync', 'booking', 'cities', 'receipts', 'shift'].map(f => `core/${f}.js`)];
+  ...['main', 'lib', 'icons', 'sky', 'state', 'db', 'views', 'cards', 'demo'].map(f => `app/${f}.js`), ...['format', 'rank', 'records', 'crypto', 'sync', 'booking', 'cities', 'receipts', 'shift', 'weather'].map(f => `core/${f}.js`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 // Other sites on the same github.io address keep their own caches; only ours are cleaned up.
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('samesky-') && x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));

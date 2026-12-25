@@ -210,6 +210,15 @@ export function normalize(input, { note = () => {}, taken = new Set(), adopt = (
       }
       if (typeof it.alt === 'string') it.alt = { title: it.alt };
       if (it.alt !== undefined && !it.alt?.title) drop(it, 'alt', q, 'Plan B needs a title. Left out.');
+      if (isObj(it.alt)) {
+        // A plan B may be a whole stop of its own; after a swap it holds the original.
+        const b = it.alt, r = q + '.alt';
+        place(b, r); cost(b, r); link(b, 'link', r);
+        if (b.closes !== undefined) { b.closes = asTime(b.closes); if (!TIME.test(b.closes)) delete b.closes; }
+        if (b.type !== undefined && !ITEM_TYPES.includes(b.type)) delete b.type;
+        if (b.move !== undefined && !MOVE_MODES.includes(b.move?.mode)) delete b.move;
+        if (b.closed !== undefined && !Array.isArray(b.closed)) delete b.closed;
+      }
       if (it.closed !== undefined) {
         it.closed = [it.closed].flat().map(x => {
           if (typeof x !== 'string') return x;
@@ -333,6 +342,7 @@ export function check(input) {
         else if (it.move.minutes != null && !(it.move.minutes >= 0)) err(q + '.move.minutes', 'Must be a number of minutes.');
       }
       if (it.alt != null && (!isObj(it.alt) || !it.alt.title)) err(q + '.alt', 'Plan B needs a title.');
+      else if (it.alt) cost(it.alt.cost, q + '.alt.cost');
       if (it.closed != null) {
         if (!Array.isArray(it.closed)) err(q + '.closed', 'List weekdays (0 = Sunday) and/or dates the place is closed.');
         else if (it.closed.includes(new Date(dateMs(d.date)).getUTCDay()) || it.closed.includes(d.date)) {

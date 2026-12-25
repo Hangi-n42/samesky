@@ -4,6 +4,8 @@ import { T, toast, today, lang } from './lib.js';
 import { merge, clock, diffTrip, toTrip, toFile, isPrivate, fitTo, snapshot, tripToValues, restoreRecords } from '../core/records.js';
 import { keysFromSecret, newSecret, b64url, unb64, unb64url, random, linkHash } from '../core/crypto.js';
 import { Sync } from '../core/sync.js';
+import { spotsOf, forecastUrl, readForecast, usable, stale } from '../core/weather.js';
+import { demoWeather } from './demo.js';
 import { normalize, addDays, daysBetween } from '../core/format.js';
 
 export const S = { cur: null, trip: null, sync: null, view: 'home', day: 0, demoPhase: 'before', blobs: new Map() };
@@ -30,7 +32,7 @@ async function saveNow() {
   if (!c || c.demo) return;
   await DB.putTrip({
     id: c.id, secret: c.keys.secret, view: c.keys.canEdit ? null : { pub: c.keys.pub, open: c.keys.open }, device: c.device, me: c.me, relays: c.relays,
-    records: [...c.records.values()], events: c.events, log: c.log, since: c.since, base: c.base, dirty: S.sync ? !S.sync.saved : c.dirty, uploads: c.uploads, opened: Date.now(),
+    records: [...c.records.values()], events: c.events, log: c.log, since: c.since, base: c.base, dirty: S.sync ? !S.sync.saved : c.dirty, uploads: c.uploads, weather: c.weather, kept: c.kept, opened: Date.now(),
     title: S.trip.title, dates: S.trip.dates,
   }).catch(() => toast(T('이 기기에 저장할 자리가 부족해요', 'This device is out of storage')));
   channel?.postMessage({ id: c.id, device: c.device });
@@ -63,7 +65,7 @@ export async function openTrip(keys, { me: who } = {}) {
   if (mine !== opening) return null; // another trip was opened in the meantime
   const c = S.cur = {
     id, keys, device: old?.device || uid(), me: who || old?.me || null, relays: keys.relays || old?.relays || null,
-    records: new Map((old?.records || []).map(r => [r.k, r])), events: old?.events || {}, log: old?.log || [], since: old ? old.since || 0 : Date.now(), base: old?.base || null, uploads: old?.uploads || [], dirty: old?.dirty,
+    records: new Map((old?.records || []).map(r => [r.k, r])), events: old?.events || {}, log: old?.log || [], since: old ? old.since || 0 : Date.now(), base: old?.base || null, uploads: old?.uploads || [], weather: old?.weather || null, kept: old?.kept || [], dirty: old?.dirty,
   };
   S.trip = toTrip(S.cur.records);
   S.view = 'home'; S.day = null;
@@ -103,7 +105,7 @@ export async function createTrip(file, name) {
 }
 export function openDemo(file, extra) {
   opening++; S.sync?.stop(); S.sync = null;
-  S.cur = { id: 'demo', demo: true, keys: { canEdit: true }, device: 'demo', me: 'm1', records: new Map(), events: {}, log: [], uploads: [] };
+  S.cur = { id: 'demo', demo: true, keys: { canEdit: true }, device: 'demo', me: 'm1', records: new Map(), events: {}, log: [], uploads: [], kept: [] };
   merge(S.cur.records, diffTrip(new Map(), file, 'demo', 'm1'));
   merge(S.cur.records, extra);
   S.trip = toTrip(S.cur.records);
@@ -201,6 +203,27 @@ export function phase() {
 }
 export const dayNumber = d => daysBetween(S.trip.dates.start, d) + 1;
 
+// ---- weather ----
+/** The last forecast, also without a network; one that is a day old is no forecast any more. */
+export const weather = () => (S.cur?.demo ? (S.demoPhase === 'during' ? demoWeather(S.trip) : null) : usable(S.cur?.weather) ? S.cur.weather : null);
+let asking = false, askAgain = 0;
+/** Asks only while the trip is near, with places rounded to about 10 km. Failing is fine: the screens just show no weather. */
+export async function freshWeather() {
+  const c = S.cur;
+  if (!c || c.demo || asking || Date.now() < askAgain || navigator.onLine === false || !ready()) return;
+  const spots = spotsOf(S.trip, now().date);
+  if (!spots.length || !stale(c.weather, spots)) return;
+  asking = true;
+  try {
+    const r = await fetch(forecastUrl(spots), { credentials: 'omit', signal: AbortSignal.timeout(12000) });
+    if (!r.ok) throw new Error(String(r.status));
+    c.weather = readForecast(await r.json(), spots);
+    if (S.cur === c) { store(); emit('weather'); }
+  } catch { askAgain = Date.now() + 10 * 6e4; } finally { asking = false; }
+}
+/** "Keep the plan": do not suggest this stop's plan B again on this device. */
+export function keepPlan(id) { S.cur.kept.push(id); store(); emit('weather'); }
+
 // ---- photos ----
 /** Shrinks a photo and draws it afresh, which also drops its location and camera data. */
 export async function preparePhoto(file) {
@@ -260,6 +283,6 @@ channel && (channel.onmessage = async e => {
   const t = await DB.getTrip(e.data.id);
   if (t && S.cur) { Object.assign(S.cur.events, Object.fromEntries(Object.entries(t.events).filter(([d, ev]) => !(S.cur.events[d]?.created_at >= ev.created_at)))); const n = merge(S.cur.records, t.records); if (n.length) { S.trip = toTrip(S.cur.records); emit('sync'); } }
 });
-addEventListener('online', () => S.sync?.wake());
+addEventListener('online', () => { askAgain = 0; S.sync?.wake(); freshWeather(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { S.sync?.wake(); sendPhotos(); emit('time'); } });
 export { DB, isPrivate, lang };

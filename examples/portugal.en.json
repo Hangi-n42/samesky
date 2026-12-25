@@ -453,6 +453,10 @@
      "move": {
       "mode": "transit",
       "minutes": 25
+     },
+     "alt": {
+      "title": "National Coach Museum",
+      "note": "Indoors, if it rains"
      }
     },
     {

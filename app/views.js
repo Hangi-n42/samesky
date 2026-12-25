@@ -1,11 +1,12 @@
 // The five screens of an open trip. Each returns html; main.js wires the taps.
 import { T, html, icon, safeUrl, fmtDate, fmtRange, weekday, money, today, lang } from './lib.js';
-import { S, canEdit, me, now, phase, dayNumber } from './state.js';
+import { S, canEdit, me, now, phase, dayNumber, weather } from './state.js';
 import { estimate, addDays, daysBetween, distanceKm } from '../core/format.js';
 import { settle } from '../core/records.js';
 import { tickets, findFlight, findStay, findOther, coveredBy, partsOf, stateOf, partOf } from '../core/booking.js';
 import { receiptOf, paidFor, targetsOf, bookedStops, neededOn, nameOfRefs } from '../core/receipts.js';
 import { skyAt, hourOf } from './sky.js';
+import { dayWeather, wetAt, helpsInRain } from '../core/weather.js';
 
 export const TYPES = {
   move: ['move', T('이동', 'Move')], food: ['food', T('식사', 'Food')], sight: ['sight', T('구경', 'See')], activity: ['activity', T('체험', 'Do')],
@@ -191,6 +192,35 @@ function bookingHints() {
   return left.some(Boolean) ? html`<button class="more" data-act="stays">${left[0] && left[1] ? T('항공권과 숙소 찾기', 'Find flights and stays') : left[0] ? T('항공권 찾기', 'Find flights') : T('숙소 찾기', 'Find places to stay')}</button>` : '';
 }
 
+// ---------- Weather ----------
+const SKIES = { sun: ['sun', T('맑음', 'Sunny')], cloud: ['overcast', T('흐림', 'Cloudy')], rain: ['rain', T('비', 'Rain')], snow: ['snow', T('눈', 'Snow')], storm: ['storm', T('뇌우', 'Storms')] };
+const fromNow = d => (d.date === now().date ? now().hour : 0);
+/** The forecast of one day in one line. Nothing at all when there is no forecast for it. */
+function skyLine(d) {
+  const n = now().date, w = d.date >= n && dayWeather(weather(), S.trip, d, fromNow(d)); if (!w) return '';
+  const [ic, word] = SKIES[w.kind], far = daysBetween(n, d.date) > 3;
+  return html`<p class="skyline">${icon(ic)}<span>${word} ${w.high}° / ${w.low}°${w.rain >= 30 ? ` · ${w.hours ? T(`${w.hours[0]}시~${w.hours[1]}시 비 올 확률 ${w.rain}%`, `${w.rain}% chance of rain ${w.hours[0]}:00–${w.hours[1]}:00`) : T(`비 올 확률 ${w.rain}%`, `${w.rain}% chance of rain`)}` : ''}${far ? T(' · 아직 바뀔 수 있어요', ' · may still change') : ''}</span></p>`;
+}
+/** Where the forecast comes from and how old it is. */
+function skyNote() {
+  const w = weather(); if (!w) return '';
+  const h = Math.floor((Date.now() - w.at) / 36e5);
+  return html`<p class="fine">${w.example ? T('예시로 지어낸 날씨예요', 'Made-up weather for the example') : html`<span>${T('날씨: ', 'Weather: ')}<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · ${h ? T(`${h}시간 전 예보`, `${h} h ago`) : T('방금 받은 예보', 'just updated')}</span>`}</p>`;
+}
+/** Rain during a stop that is still ahead, close enough for the forecast to mean something. */
+export function rainFor(it, d) {
+  const n = now(), gap = daysBetween(n.date, d.date);
+  if (gap < 0 || gap > 2 || (!gap && it.time && until(it) <= n.hour)) return null;
+  return wetAt(weather(), it, d);
+}
+/** Plan B comes forward when it is likely to rain. It asks; nothing changes until someone presses. */
+function rainCard(d) {
+  const stops = bookedStops(S.trip), list = d.items.filter(it => helpsInRain(it) && !S.cur.kept.includes(it.id)).map(it => ({ it, w: rainFor(it, d) })).filter(x => x.w);
+  return list.length ? html`<section class="card rainy"><h2>${icon(list[0].w.kind)}${list[0].w.kind === 'snow' ? T('눈이 올 것 같아요. 플랜 B로 갈까요?', 'Snow is likely. Go with plan B?') : T('비가 올 것 같아요. 플랜 B로 갈까요?', 'Rain is likely. Go with plan B?')}</h2>${list.map(({ it, w }) => html`<div class="either"><p class="sub">${it.time} ${it.title} · ${T(`비 올 확률 ${w.rain}%`, `${w.rain}% chance of rain`)}</p><strong>${it.alt.title}</strong>${it.alt.note ? html`<p>${it.alt.note}</p>` : ''}
+    ${stops.get(it.id)?.booked ? html`<p class="hot">${T('원래 일정은 이미 예약했어요. 취소 조건을 먼저 확인하세요.', 'The original stop is booked. Check the cancellation terms first.')}</p>` : ''}
+    ${canEdit() ? html`<div class="duo"><button class="btn main" data-act="swap" data-id="${it.id}">${icon('shuffle')}${T('플랜 B로', 'Use plan B')}</button><button class="btn" data-act="keepplan" data-id="${it.id}">${T('그대로 갈래요', 'Keep the plan')}</button></div>` : ''}</div>`)}</section>` : '';
+}
+
 // ---------- Home ----------
 export function home() {
   const p = phase();
@@ -256,15 +286,17 @@ function during() {
   const focus = cur || next, spent = settle({ ...t, expenses: t.expenses.filter(e => e.date === n.date) }).total / people();
   const tmr = t.days[i + 1], left = d.items.filter(x => !x.time || x === cur || until(x) >= n.hour);
   const use = [...neededOn(t, n.date), ...(n.hour >= 18 ? neededOn(t, addDays(n.date, 1)).filter(x => !x.stay).map(x => ({ ...x, tomorrow: true })) : [])];
-  return html`<section class="hero small"><p>${T(`${dayNumber(n.date)}일째`, `Day ${dayNumber(n.date)}`)} · ${d.city || ''}</p><h1>${d.title}</h1></section>
+  return html`<section class="hero small"><p>${T(`${dayNumber(n.date)}일째`, `Day ${dayNumber(n.date)}`)} · ${d.city || ''}</p><h1>${d.title}</h1>${d.date === n.date ? skyLine(d) : ''}</section>
   ${focus ? html`<section class="card now tap" data-item="${focus.id}">${swatch(hourOf(focus.time), TYPES[focus.type]?.[0])}<p class="sub">${cur ? T('지금', 'Now') : T('다음', 'Next')} · ${focus.time}${focus.end ? `–${focus.end}` : ''}</p><h2>${focus.title}</h2>${focus.note ? html`<p>${focus.note}</p>` : ''}
     ${focus.place?.name ? html`<a class="btn" href="${wayUrl(focus.place)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a>` : ''}
     ${cur && next ? html`<p class="then">${icon('clock')}${next.time} ${next.title}</p>` : ''}</section>` : html`<section class="card"><h2>${T('오늘 일정은 끝났어요', 'That was today')}</h2><p class="sub">${tmr ? T(`내일은 ${tmr.title}`, `Tomorrow: ${tmr.title}`) : ''}</p></section>`}
+  ${d.date === n.date ? rainCard(d) : ''}
   ${needed(use, T('오늘 쓸 예약', 'Bookings for today'))}
   ${canEdit() ? html`<div class="duo"><button class="card tap" data-act="record" data-day="${i}">${icon('camera')}<strong>${T('사진 한 장, 한 줄', 'One photo, one line')}</strong></button>
     <button class="card tap" data-act="spend">${icon('wallet')}<strong>${T('쓴 돈 적기', 'Add spending')}</strong><small>${spent ? T(`오늘 1인 ${money(spent, t.currency, true)}`, `Today ${money(spent, t.currency, true)} each`) : ''}</small></button></div>` : ''}
   <section class="card"><h2>${T('오늘 남은 일정', 'Rest of today')}</h2>${left.length ? html`<ol class="mini">${left.map(x => html`<li><button data-item="${x.id}"><time>${x.time || '·'}</time>${x.title}</button></li>`)}</ol>` : html`<p class="sub">${T('남은 일정이 없어요', 'Nothing left for today')}</p>`}${canEdit() && left.some(x => x.time) ? html`<button class="btn sm slip" data-act="late" data-day="${i}">${icon('clock')}${T('늦어졌어요, 일정 미루기', 'Running late? Move the rest')}</button>` : ''}<button class="more" data-day="${i}">${T('오늘 전체 보기', 'See the whole day')}</button></section>
-  ${t.phrases.length ? html`<button class="card tap line" data-act="phrases">${icon('talk')}<strong>${T('보여 주는 한마디', 'Phrases to show')}</strong>${icon('next')}</button>` : ''}`;
+  ${t.phrases.length ? html`<button class="card tap line" data-act="phrases">${icon('talk')}<strong>${T('보여 주는 한마디', 'Phrases to show')}</strong>${icon('next')}</button>` : ''}
+  ${d.date === n.date ? skyNote() : ''}`;
 }
 function after() {
   const t = S.trip, s = stats(), pics = t.journal.filter(j => j.photos?.length).slice(0, 5);
@@ -281,21 +313,22 @@ export function days() {
   if (!t.days.length) return html`${topbar()}${empty('days', T('아직 일정이 없어요', 'No days yet'))}`;
   if (S.day == null) S.day = phase() === 'during' ? dayAt(now().date) : 0;
   S.day = Math.min(S.day, t.days.length - 1);
-  const d = t.days[S.day], stay = t.stays.find(s => s.checkin <= d.date && d.date < s.checkout), stops = bookedStops(t);
+  const d = t.days[S.day], stay = t.stays.find(s => s.checkin <= d.date && d.date < s.checkout), stops = bookedStops(t), sky = skyLine(d);
   return html`${topbar()}<nav class="strip" aria-label="${T('날짜', 'Days')}">${t.days.map((x, i) => html`<button data-day="${i}" aria-current="${i === S.day ? 'true' : 'false'}"><small>${weekday(x.date)}</small>${+x.date.slice(8)}</button>`)}</nav>
-  <section class="dayhead"><p>${T(`${S.day + 1}일째`, `Day ${S.day + 1}`)} · ${fmtDate(d.date)}${d.city ? ` · ${d.city}` : ''}</p><h1>${d.title || T(`${S.day + 1}일째`, `Day ${S.day + 1}`)}</h1></section>
+  <section class="dayhead"><p>${T(`${S.day + 1}일째`, `Day ${S.day + 1}`)} · ${fmtDate(d.date)}${d.city ? ` · ${d.city}` : ''}</p><h1>${d.title || T(`${S.day + 1}일째`, `Day ${S.day + 1}`)}</h1>${sky}</section>
+  ${rainCard(d)}
   ${d.note ? html`<p class="card notice">${d.note}</p>` : ''}
-  <ol class="line">${d.items.map(it => itemCard(it, stops.get(it.id)))}</ol>
+  <ol class="line">${d.items.map(it => itemCard(it, stops.get(it.id), rainFor(it, d)))}</ol>
   ${!d.items.length ? empty('sight', T('비어 있는 날이에요. 그대로 두어도 좋아요.', 'An empty day. That can be a plan too.')) : ''}
   ${stay ? html`<button class="card tap line" data-stay="${stay.id}" data-hour="23">${swatch(23, 'stay')}<span><strong>${stay.name}</strong><small>${T('오늘 자는 곳', 'Sleeping here')}</small></span></button>` : ''}
-  ${canEdit() ? html`<div class="acts"><button class="btn" data-act="additem">${icon('plus')}${T('일정 추가', 'Add a stop')}</button><button class="btn" data-act="record" data-day="${S.day}">${icon('camera')}${T('기록 남기기', 'Add a record')}</button>${d.items.some(x => x.time) && phase() !== 'after' ? html`<button class="btn" data-act="late" data-day="${S.day}">${icon('clock')}${T('일정 미루기', 'Running late')}</button>` : ''}</div>` : ''}`;
+  ${canEdit() ? html`<div class="acts"><button class="btn" data-act="additem">${icon('plus')}${T('일정 추가', 'Add a stop')}</button><button class="btn" data-act="record" data-day="${S.day}">${icon('camera')}${T('기록 남기기', 'Add a record')}</button>${d.items.some(x => x.time) && phase() !== 'after' ? html`<button class="btn" data-act="late" data-day="${S.day}">${icon('clock')}${T('일정 미루기', 'Running late')}</button>` : ''}</div>` : ''}${sky ? skyNote() : ''}`;
 }
-function itemCard(it, stop) {
+function itemCard(it, stop, wet) {
   const h = hourOf(it.time), v = S.trip.votes[it.id] || {}, likes = Object.keys(v).filter(k => v[k] > 0), mine = likes.includes(S.cur.me);
   return html`<li data-hour="${h}">${it.move && it.type !== 'move' ? html`<div class="hop">${icon(it.move.mode)}${MOVES[it.move.mode]}${it.move.minutes ? ` ${mins(it.move.minutes)}` : ''}</div>` : ''}
     <article class="card item"><button class="open" data-item="${it.id}"><span class="when"><b>${it.time || T('언제든', 'Any')}</b>${it.end ? html`<small>${it.end}</small>` : ''}</span>
       <span class="what"><strong>${it.title}</strong>${it.place?.name && it.place.name !== it.title ? html`<small>${it.place.name}</small>` : ''}${it.note ? html`<span class="note">${it.note}</span>` : ''}
-      <span class="tags">${stop?.booked ? html`<i>${icon('check')}${T('예약함', 'Booked')}</i>` : ''}${it.cost ? html`<i>${costText(it.cost)}</i>` : ''}${it.alt ? html`<i>${icon('shuffle')}${T('플랜 B', 'Plan B')}</i>` : ''}</span></span>${swatch(h, it.type === 'move' && it.move ? it.move.mode : TYPES[it.type]?.[0])}</button>
+      <span class="tags">${wet ? html`<i class="wet">${icon(wet.kind)}${wet.rain}%</i>` : ''}${stop?.booked ? html`<i>${icon('check')}${T('예약함', 'Booked')}</i>` : ''}${it.cost ? html`<i>${costText(it.cost)}</i>` : ''}${it.alt ? html`<i>${icon('shuffle')}${it.alt.was ? T('바꾼 일정', 'Swapped') : T('플랜 B', 'Plan B')}</i>` : ''}</span></span>${swatch(h, it.type === 'move' && it.move ? it.move.mode : TYPES[it.type]?.[0])}</button>
       ${it.type === 'move' ? '' : html`<button class="like ${mine ? 'on' : ''}" data-act="like" data-id="${it.id}" aria-pressed="${String(mine)}" aria-label="${T('좋아요', 'Like')}">${likes.length ? html`<span>${likes.slice(0, 3).map(m => face(m, 'xs'))}</span>` : ''}${icon('heart')}</button>`}</article></li>`;
 }
 

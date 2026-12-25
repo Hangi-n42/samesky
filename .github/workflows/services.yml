@@ -27,4 +27,5 @@ jobs:
         if: always()
         run: |
           node tools/samesky.mjs climate --lat 38.72 --lon -9.14 --from 2027-04-15 --to 2027-05-15
+          node -e "import('./core/weather.js').then(async w => { const s = [{ lat: 38.7, lon: -9.1 }, { lat: 41.1, lon: -8.6 }]; const f = w.readForecast(await (await fetch(w.forecastUrl(s))).json(), s); if (Object.keys(f.spots[1].days).length < 8) throw new Error('short forecast'); })"
           node tools/samesky.mjs holidays --country PT --from 2027-04-15 --to 2027-06-30

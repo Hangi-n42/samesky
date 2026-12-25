@@ -73,7 +73,7 @@ These matter more than a pretty plan. People spend real money based on this file
 - Group stops that are close together. Give every stop after the first a `move` (how, and how many minutes) unless it is next door.
 - Leave slack. Pace "slow" is 2 to 3 stops a day, "balanced" 3 to 4, "packed" 5 to 6, plus meals. The arrival and departure days are light.
 - Meals are part of the plan: at least lunch or dinner every day, matching what they like to eat, near where they already are.
-- Give weather-dependent or easily sold-out stops a plan B in `alt`.
+- Give weather-dependent or easily sold-out stops a plan B in `alt`, and say in its `note` when to use it ("if it rains", "if the queue is long"). During the trip the site reads that note: on a rainy forecast it offers the plan Bs meant for rain, and the group can swap with one press. An indoor place close by works best; `alt` may carry its own `place`, `cost`, `closed`, `closes` and `link`.
 - One free half-day per week, or more.
 - Write titles people would say out loud: "Sunset from the bridge", not "Visit bridge (20:15)". Notes hold what helps on the spot.
 - Trips over three weeks: every day needs a date, city and title. Fill in hours for the first two weeks and for anything that must be booked; leave later days loose and say so in the day's `note`.
@@ -185,6 +185,7 @@ The person may paste their current file with a request, or give you an edit link
 - Change only what was asked, plus what must move because of it.
 - Send back the whole file, not a fragment, in one ```json code block or as a `.json` file. Not as the page from section 6: that would start a second trip. The person copies it and presses "Apply what I copied" ("복사한 답으로 바꾸기") in the trip.
 - `booked` on a flight or stay is the group's own mark. Leave it as it is, also when you change the dates: the site then warns them.
+- `alt.was` marks a plan B that is the original stop, swapped out by the group. Leave it as it is.
 - Votes, records, spending and what is ticked off as booked live on the site and survive a change.
 
 With a shell and an edit link: `node tools/samesky.mjs pull "<edit link>" trip.json`, edit, `check`, then `node tools/samesky.mjs push "<edit link>" trip.json`.

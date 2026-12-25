@@ -339,3 +339,29 @@ test('closing times are checked, and a night out may end after midnight', () => 
   it[0].closes = '08:00'; assert.ok(check(t).errors.some(e => e.soft && /shuts at 08:00/.test(e.message)));
   delete it[0].closes; Object.assign(it[1], { time: '22:00', end: '01:00', closes: '02:00' }); assert.deepEqual(check(t).warnings, []);
 });
+
+test('weather: real forecasts only, rough places only, and plan B only when it is about rain', async () => {
+  const W = await import('../core/weather.js');
+  const it = (id, time, end, lat, lon, more) => ({ id, type: 'sight', title: id, time, end, place: { name: id, lat, lon }, ...more });
+  const file = normalize({ ...tiny(), destination: { name: 'X', lat: 1, lon: 1 }, dates: { start: '2027-05-10', end: '2027-05-30' }, days: [
+    { date: '2027-05-10', city: 'L', items: [it('a', '10:00', '12:00', 38.7123, -9.1391, { alt: { title: 'Museum', note: 'if it rains', place: { name: 'M', lat: '38.7', lon: -9.2 } } }), it('b', '15:00', '17:00', 38.72, -9.13)] },
+    { date: '2027-05-11', city: 'P', items: [it('c', '15:00', '16:00', 41.14, -8.61)] }, { date: '2027-05-30', city: 'Q', items: [it('far', '10:00', '11:00', 50, 5)] }] });
+  assert.deepEqual(W.spotsOf(file, '2027-05-10'), [{ lat: 38.7, lon: -9.1 }, { lat: 41.1, lon: -8.6 }]);
+  assert.deepEqual(W.spotsOf(file, '2027-04-01'), [], 'too early: nothing is asked'); assert.deepEqual(W.spotsOf(file, '2027-06-01'), []);
+  const spots = W.spotsOf(file, '2027-05-10'), url = W.forecastUrl(spots);
+  assert.ok(!/2027|38\.71|start|end_/.test(url)); assert.equal(url, W.forecastUrl(W.spotsOf(file, '2027-05-09')), 'the request does not depend on the day');
+  const one = rainy => ({ daily: { time: ['2027-05-10', '2027-05-11'], weather_code: [61, 1], temperature_2m_max: [20.4, 22], temperature_2m_min: [12, null] }, hourly: { precipitation_probability: Array.from({ length: 48 }, (_, h) => (rainy.includes(h) ? 80 : 5)), weather_code: Array(48).fill(61) } });
+  const w = W.readForecast([one([11, 12, 18, 30]), one([])], spots, 1000);
+  const d = file.days[0];
+  assert.deepEqual(W.dayWeather(w, file, d), { high: 20, low: 12, kind: 'rain', rain: 80, hours: [10, 12] });
+  assert.deepEqual(W.dayWeather(w, file, d, 13).hours, [17, 18]); assert.equal(W.dayWeather(w, file, d, 19).rain, 5, 'rain that is over is not announced');
+  assert.equal(W.dayWeather(w, file, file.days[1]), null, 'half an answer is no forecast'); assert.equal(W.dayWeather(w, file, file.days[2]), null);
+  assert.deepEqual(W.wetAt(w, d.items[0], d), { rain: 80, kind: 'rain' }); assert.equal(W.wetAt(w, d.items[1], d), null, '17:00 to 18:00 is after it ends');
+  assert.throws(() => W.readForecast([one([])], spots));
+  assert.ok(W.usable(w, 1000 + 23 * 36e5)); assert.ok(!W.usable(w, 1000 + 25 * 36e5)); assert.ok(!W.stale(w, spots, 2000)); assert.ok(W.stale(w, [{ lat: 50, lon: 5 }], 2000));
+  const helps = (type, title, note) => W.helpsInRain({ type, alt: { title, note } });
+  assert.deepEqual([helps('sight', '별장', '안개가 짙으면'), helps('activity', '걷기', '줄이 길면 20분'), helps('food', '강가 식당', '공휴일에 시장이 쉬면'), helps('shop', '박물관', '비가 오면 실내로'), helps('sight', 'Museum'), helps('food', 'Other'), helps('sight', 'Walk', 'if the queue is long')], [true, false, false, true, true, false, false]);
+  const b = { ...d.items[0], ...W.swapped(d.items[0]) };
+  assert.equal(b.title, 'Museum'); assert.equal(b.place.lat, 38.7); assert.equal(b.alt.title, 'a'); assert.ok(!W.helpsInRain(b), 'never talks people back into the rain');
+  const again = JSON.parse(JSON.stringify({ ...b, ...W.swapped(b) })); assert.deepEqual(again, JSON.parse(JSON.stringify({ ...d.items[0], alt: { ...d.items[0].alt, type: 'sight' } })), 'and back again, whole');
+});

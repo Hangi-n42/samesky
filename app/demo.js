@@ -1,6 +1,14 @@
 // The example trip, plus what three made-up friends did with it.
 import { lang, T } from './lib.js';
 import { addDays } from '../core/format.js';
+import { spotsOf, REACH } from '../core/weather.js';
+import { bookedKey } from '../core/booking.js';
+/** Made-up weather for the made-up trip, so that the rainy afternoon of day three can be tried. The page says it is an example. */
+export function demoWeather(trip) {
+  const from = addDays(trip.dates.start, 2), clear = { code: 1, high: 25, low: 17, rain: Array(24).fill(10), codes: Array(24).fill(1) };
+  const wet = { code: 61, high: 21, low: 16, rain: clear.rain.map((v, h) => (h > 14 && h < 19 ? 80 : 20)), codes: clear.codes.map((v, h) => (h > 14 && h < 19 ? 61 : 3)) };
+  return { at: Date.now(), example: true, spots: spotsOf(trip, from).map(s => ({ ...s, days: Object.fromEntries(Array.from({ length: REACH }, (_, i) => [addDays(from, i), i ? clear : wet])) })) };
+}
 export async function demoData() {
   const file = await (await fetch(new URL(`../examples/portugal.${lang}.json`, import.meta.url))).json();
   file.members = [{ id: 'm1', name: T('하루', 'Haru') }, { id: 'm2', name: T('민트', 'Mint') }, { id: 'm3', name: T('솔', 'Sol') }];
@@ -9,7 +17,10 @@ export async function demoData() {
   const day = i => 'd' + i, on = i => addDays(file.dates.start, i - 1);
   const note = (n, i, who, scene, text) => rec('journal:' + n, { day: day(i), text, photos: scene ? pic(scene) : [], by: who, at: t + i * 1000 + n }, who);
   const spend = (n, i, title, amount, paidBy, cat, currency = 'EUR') => rec('expense:' + n, { title, amount, currency, paidBy, cat, date: on(i) }, paidBy);
+  const inn = file.stays[0]; inn.id = 's1'; inn.booked = bookedKey(inn);
   return { file, extra: [
+    rec('receipt:stay_s1', { for: ['stay:s1'], name: inn.name, code: 'EXAMPLE-2706', note: T('늦은 도착이라고 미리 말해 둠. 열쇠는 1층 카페에서.', 'They know we arrive late. Keys are at the café downstairs.'), private: true }, 'm2'),
+    rec('expense:stay_s1', { title: inn.name, amount: 975, currency: 'EUR', paidBy: 'm2', date: on(1) }, 'm2'),
     note(1, 1, 'm1', 'river', T('비행기 열다섯 시간을 이 노을이 갚아 줬다.', 'Fifteen hours of flying, repaid by one sunset.')),
     note(2, 2, 'm2', 'tram', T('28번 트램, 창문에 머리 두 번 박음.', 'Tram 28. Hit my head on the window twice.')),
     note(3, 3, 'm3', 'tower', T('탑보다 옆 가게 에그타르트가 더 기억난다.', 'I remember the tarts better than the tower.')),

@@ -21,6 +21,7 @@ When an AI changes a plan, its answer is compared with what it was given, field 
 
 - Anyone with the edit link can read and change the trip. "Replace the links" moves the trip to a new secret; it cannot take back what someone already saw.
 - Relays can see IP addresses, sizes and times.
+- From ten days before the trip until it ends, [Open-Meteo](https://open-meteo.com/) gets the rough area of the coming days (rounded to about 10 km) and, like any web service, the IP address. The request always asks for the same ten days, so it does not contain the dates of the trip, and nothing else from the trip is in it.
 - Relays are run by volunteers and may drop data. Every device that opens the trip puts missing documents back (plans and notes, not photos), and "Save as a file" makes a full backup. A trip nobody opens for a long time could still disappear from the relays; it stays on the devices that had it.
 - Photos are resized to at most 1440 px on the long side before sending. Keep the originals.
 
@@ -45,6 +46,10 @@ The code, a note and what was paid are kept in a `receipt` record for that booki
 ## Running late
 
 `core/shift.js` works out a day that slips. Trains, flights, ferries, buses and stops with a finished booking keep their time, and so does everything after them, because once the train is caught the evening is as planned. A person can overrule any stop. The same arithmetic as the usual check (`shortBy` and `closing` in `core/format.js`) says what no longer fits, before anything is saved. New times are written as clock times, not as "30 minutes more", so two people pressing the button at once do not move the day twice.
+
+## Weather
+
+`core/weather.js` reads a ten-day forecast from Open-Meteo (free for non-commercial use, no key, CC BY 4.0). It is asked for at most every three hours while a day of the trip is within reach, kept on the device for reading offline, and dropped after a day. A day without a forecast shows none: averages never stand in for one. When rain is likely (60% or more) during a stop within the next two days, a plan B that fits rain is put forward. Its note decides: "if the queue is long" is not about rain. Swapping keeps the original as the new plan B. Nothing is swapped without a press.
 
 ## Files
 

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Hangi-n42/samesky/main/schema/trip.schema.json",
+  "title": "Same Sky trip",
+  "description": "See llms.txt for how to fill this in. tools/samesky.mjs check also catches things a schema cannot, such as closed days and impossible travel times.",
+  "type": "object",
+  "required": ["format", "title", "currency", "destination", "dates", "days"],
+  "properties": {
+    "format": { "const": "samesky/1" },
+    "lang": { "type": "string" },
+    "title": { "type": "string", "maxLength": 80 },
+    "subtitle": { "type": "string" },
+    "currency": { "$ref": "#/$defs/currency" },
+    "rates": { "type": "object", "additionalProperties": { "type": "number", "exclusiveMinimum": 0 } },
+    "ratesChecked": { "$ref": "#/$defs/date" },
+    "destination": { "allOf": [{ "$ref": "#/$defs/place" }], "required": ["name"], "properties": { "country": { "type": "string" }, "timezone": { "type": "string" } } },
+    "request": { "type": "object" },
+    "dates": { "type": "object", "required": ["start", "end"], "properties": { "start": { "$ref": "#/$defs/date" }, "end": { "$ref": "#/$defs/date" } } },
+    "budget": { "type": "object", "required": ["amount"], "properties": { "amount": { "type": "number", "minimum": 0 } } },
+    "members": { "type": "array", "items": { "anyOf": [{ "type": "string" }, { "type": "object", "required": ["name"] }] } },
+    "dateOptions": { "type": "array", "items": { "type": "object", "required": ["start", "end"], "properties": { "id": { "$ref": "#/$defs/id" }, "start": { "$ref": "#/$defs/date" }, "end": { "$ref": "#/$defs/date" }, "score": { "type": "number", "minimum": 0, "maximum": 100 }, "chosen": { "type": "boolean" }, "cost": { "$ref": "#/$defs/cost" }, "why": { "type": "string" } } } },
+    "flights": { "type": "array", "items": { "type": "object", "required": ["from", "to"], "properties": { "id": { "$ref": "#/$defs/id" }, "date": { "$ref": "#/$defs/date" }, "time": { "type": "string" }, "note": { "type": "string" }, "link": { "$ref": "#/$defs/link" }, "cost": { "$ref": "#/$defs/cost" } } } },
+    "stays": { "type": "array", "items": { "type": "object", "required": ["name", "checkin", "checkout"], "properties": { "id": { "$ref": "#/$defs/id" }, "name": { "type": "string" }, "checkin": { "$ref": "#/$defs/date" }, "checkout": { "$ref": "#/$defs/date" }, "place": { "$ref": "#/$defs/place" }, "note": { "type": "string" }, "link": { "$ref": "#/$defs/link" }, "cost": { "$ref": "#/$defs/cost" } } } },
+    "days": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["date"], "properties": { "id": { "$ref": "#/$defs/id" }, "date": { "$ref": "#/$defs/date" }, "city": { "type": "string" }, "title": { "type": "string", "maxLength": 80 }, "note": { "type": "string" }, "items": { "type": "array", "items": { "$ref": "#/$defs/item" } } } } },
+    "bookings": { "type": "array", "items": { "type": "object", "required": ["title"], "properties": { "id": { "$ref": "#/$defs/id" }, "title": { "type": "string" }, "due": { "$ref": "#/$defs/date" }, "why": { "type": "string" }, "link": { "$ref": "#/$defs/link" }, "cost": { "$ref": "#/$defs/cost" } } } },
+    "packing": { "type": "array", "items": { "anyOf": [{ "type": "string" }, { "type": "object", "required": ["title"] }] } },
+    "phrases": { "type": "array", "items": { "type": "object", "required": ["local", "meaning"], "properties": { "local": { "type": "string" }, "say": { "type": "string" }, "meaning": { "type": "string" } } } },
+    "sources": { "type": "array", "items": { "anyOf": [{ "type": "string" }, { "type": "object", "properties": { "title": { "type": "string" }, "url": { "$ref": "#/$defs/link" }, "checked": { "$ref": "#/$defs/date" } } }] } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[\\w-]{1,40}$" },
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "time": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "link": { "type": "string", "pattern": "^https?://" },
+    "place": { "type": "object", "properties": { "name": { "type": "string" }, "lat": { "type": "number", "minimum": -90, "maximum": 90 }, "lon": { "type": "number", "minimum": -180, "maximum": 180 } } },
+    "cost": { "type": "object", "required": ["amount", "currency", "basis"], "properties": { "amount": { "type": "number", "minimum": 0 }, "currency": { "$ref": "#/$defs/currency" }, "basis": { "enum": ["seen", "estimate"] }, "for": { "enum": ["person", "group"] }, "source": { "$ref": "#/$defs/link" }, "checked": { "$ref": "#/$defs/date" } } },
+    "item": {
+      "type": "object", "required": ["type", "title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "type": { "enum": ["move", "food", "sight", "activity", "shop", "rest", "stay"] }, "title": { "type": "string", "maxLength": 120 },
+        "time": { "$ref": "#/$defs/time" }, "end": { "$ref": "#/$defs/time" }, "place": { "$ref": "#/$defs/place" }, "cost": { "$ref": "#/$defs/cost" }, "note": { "type": "string" }, "link": { "$ref": "#/$defs/link" },
+        "move": { "type": "object", "required": ["mode"], "properties": { "mode": { "enum": ["walk", "transit", "train", "bus", "car", "taxi", "flight", "ferry", "bike"] }, "minutes": { "type": "number", "minimum": 0 } } },
+        "closed": { "type": "array", "items": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 6 }, { "$ref": "#/$defs/date" }] } },
+        "alt": { "type": "object", "required": ["title"], "properties": { "title": { "type": "string" }, "note": { "type": "string" } } }
+      }
+    }
+  }
+}

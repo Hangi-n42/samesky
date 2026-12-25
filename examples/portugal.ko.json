@@ -1,0 +1,1114 @@
+{
+ "format": "samesky/1",
+ "lang": "ko",
+ "title": "리스본에서 포르투까지",
+ "subtitle": "셋이서 맞는 유월의 하늘",
+ "currency": "KRW",
+ "rates": {
+  "EUR": 1700
+ },
+ "ratesChecked": "2026-12-25",
+ "destination": {
+  "name": "포르투갈",
+  "country": "PT",
+  "lat": 38.7139,
+  "lon": -9.1394,
+  "timezone": "Europe/Lisbon"
+ },
+ "request": {
+  "origin": "ICN",
+  "from": "2027-04-15",
+  "to": "2027-06-30",
+  "nights": 9,
+  "people": 3,
+  "budget": 3800000,
+  "meals": "해산물, 골목 식당, 에그타르트",
+  "activities": "전망대, 축제, 천천히 걷기",
+  "pace": "하루 네 곳까지",
+  "notes": ""
+ },
+ "dates": {
+  "start": "2027-06-04",
+  "end": "2027-06-13"
+ },
+ "dateOptions": [
+  {
+   "start": "2027-04-16",
+   "end": "2027-04-25",
+   "score": 75,
+   "cost": {
+    "amount": 3650000,
+    "currency": "KRW",
+    "basis": "estimate"
+   },
+   "why": "덜 붐비지만 비 오는 날이 많아요",
+   "weather": {
+    "high": 20,
+    "low": 12,
+    "rain": 0.32
+   }
+  },
+  {
+   "start": "2027-05-07",
+   "end": "2027-05-16",
+   "score": 80,
+   "cost": {
+    "amount": 3720000,
+    "currency": "KRW",
+    "basis": "estimate"
+   },
+   "why": "걷기 좋은 날씨. 축제는 없어요",
+   "weather": {
+    "high": 22,
+    "low": 14,
+    "rain": 0.2
+   }
+  },
+  {
+   "start": "2027-06-04",
+   "end": "2027-06-13",
+   "score": 86,
+   "chosen": true,
+   "cost": {
+    "amount": 3770000,
+    "currency": "KRW",
+    "basis": "estimate"
+   },
+   "why": "직항 가격을 확인했고, 마지막 밤이 리스본에서 가장 큰 축제예요",
+   "weather": {
+    "high": 25,
+    "low": 16,
+    "rain": 0.1
+   }
+  },
+  {
+   "start": "2027-06-18",
+   "end": "2027-06-27",
+   "score": 75,
+   "cost": {
+    "amount": 4000000,
+    "currency": "KRW",
+    "basis": "estimate"
+   },
+   "why": "축제는 포르투로 옮겨 가고 더 더워요",
+   "weather": {
+    "high": 27,
+    "low": 17,
+    "rain": 0.06
+   }
+  }
+ ],
+ "flights": [
+  {
+   "from": "ICN",
+   "to": "LIS",
+   "date": "2027-06-04",
+   "note": "직항 왕복. 편 시각은 예약할 때 확인",
+   "cost": {
+    "amount": 1927300,
+    "currency": "KRW",
+    "basis": "seen",
+    "source": "https://www.koreanair.com/flights/ko/flights-from-seoul-to-lisbon",
+    "checked": "2026-10-19"
+   }
+  },
+  {
+   "from": "LIS",
+   "to": "ICN",
+   "date": "2027-06-13",
+   "note": "왕복 요금에 포함"
+  }
+ ],
+ "stays": [
+  {
+   "name": "바이샤의 작은 호텔",
+   "checkin": "2027-06-04",
+   "checkout": "2027-06-09",
+   "place": {
+    "name": "Baixa",
+    "lat": 38.7115,
+    "lon": -9.1385
+   },
+   "cost": {
+    "amount": 325,
+    "currency": "EUR",
+    "basis": "estimate"
+   },
+   "note": "3인실, 지하철역에서 5분 안쪽"
+  },
+  {
+   "name": "히베이라 강가 숙소",
+   "checkin": "2027-06-09",
+   "checkout": "2027-06-12",
+   "place": {
+    "name": "Ribeira",
+    "lat": 41.1412,
+    "lon": -8.6128
+   },
+   "cost": {
+    "amount": 180,
+    "currency": "EUR",
+    "basis": "estimate"
+   },
+   "note": "계단이 많아서 짐은 가볍게"
+  },
+  {
+   "name": "알파마 근처 하룻밤",
+   "checkin": "2027-06-12",
+   "checkout": "2027-06-13",
+   "place": {
+    "name": "Alfama",
+    "lat": 38.7125,
+    "lon": -9.129
+   },
+   "cost": {
+    "amount": 85,
+    "currency": "EUR",
+    "basis": "estimate"
+   },
+   "note": "축제 전날이라 가장 먼저 예약"
+  }
+ ],
+ "days": [
+  {
+   "date": "2027-06-04",
+   "city": "리스본",
+   "title": "도착, 그리고 강가",
+   "items": [
+    {
+     "type": "move",
+     "time": "11:30",
+     "title": "인천에서 리스본으로",
+     "move": {
+      "mode": "flight",
+      "minutes": 900
+     },
+     "note": "시각은 예시예요"
+    },
+    {
+     "type": "move",
+     "time": "19:30",
+     "end": "20:15",
+     "title": "공항에서 바이샤까지 지하철",
+     "move": {
+      "mode": "transit",
+      "minutes": 40
+     },
+     "place": {
+      "name": "리스본 공항",
+      "lat": 38.7742,
+      "lon": -9.1342
+     },
+     "cost": {
+      "amount": 2.5,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    },
+    {
+     "type": "sight",
+     "time": "20:45",
+     "end": "21:30",
+     "title": "코메르시우 광장에서 첫 노을",
+     "place": {
+      "name": "Praça do Comércio",
+      "lat": 38.7077,
+      "lon": -9.1366
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 10
+     }
+    },
+    {
+     "type": "food",
+     "time": "21:40",
+     "end": "23:00",
+     "title": "늦은 저녁, 문어 요리",
+     "place": {
+      "name": "Baixa",
+      "lat": 38.7105,
+      "lon": -9.1375
+     },
+     "cost": {
+      "amount": 25,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    }
+   ]
+  },
+  {
+   "date": "2027-06-05",
+   "city": "리스본",
+   "title": "알파마 골목",
+   "items": [
+    {
+     "type": "food",
+     "time": "09:30",
+     "end": "10:15",
+     "title": "에그타르트와 커피",
+     "place": {
+      "name": "Rossio",
+      "lat": 38.7139,
+      "lon": -9.1394
+     },
+     "cost": {
+      "amount": 6,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    },
+    {
+     "type": "activity",
+     "time": "10:30",
+     "end": "11:30",
+     "title": "28번 트램",
+     "place": {
+      "name": "Martim Moniz",
+      "lat": 38.7156,
+      "lon": -9.1363
+     },
+     "cost": {
+      "amount": 3.3,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 6
+     },
+     "note": "이른 시간일수록 자리가 있어요",
+     "alt": {
+      "title": "걸어서 오르기",
+      "note": "줄이 길면 대성당까지 20분"
+     }
+    },
+    {
+     "type": "sight",
+     "time": "11:50",
+     "end": "12:35",
+     "title": "리스본 대성당",
+     "place": {
+      "name": "Sé de Lisboa",
+      "lat": 38.7098,
+      "lon": -9.1331
+     },
+     "cost": {
+      "amount": 7,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 12
+     }
+    },
+    {
+     "type": "food",
+     "time": "13:00",
+     "end": "14:30",
+     "title": "정어리 구이 점심",
+     "place": {
+      "name": "Alfama",
+      "lat": 38.7117,
+      "lon": -9.13
+     },
+     "cost": {
+      "amount": 16,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 7
+     }
+    },
+    {
+     "type": "sight",
+     "time": "19:45",
+     "end": "21:00",
+     "title": "세뇨라 두 몬트 전망대",
+     "place": {
+      "name": "Miradouro da Senhora do Monte",
+      "lat": 38.719,
+      "lon": -9.1329
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 20
+     },
+     "note": "도시가 주황색으로 바뀌는 시간"
+    },
+    {
+     "type": "activity",
+     "time": "21:30",
+     "end": "23:30",
+     "title": "파두를 들으며 저녁",
+     "place": {
+      "name": "Alfama",
+      "lat": 38.7113,
+      "lon": -9.129
+     },
+     "cost": {
+      "amount": 45,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 20
+     }
+    }
+   ]
+  },
+  {
+   "date": "2027-06-06",
+   "city": "리스본",
+   "title": "벨렝, 바다로 가던 곳",
+   "items": [
+    {
+     "type": "sight",
+     "time": "10:00",
+     "end": "11:30",
+     "title": "제로니무스 수도원",
+     "place": {
+      "name": "Mosteiro dos Jerónimos",
+      "lat": 38.6979,
+      "lon": -9.2068
+     },
+     "cost": {
+      "amount": 18,
+      "currency": "EUR",
+      "basis": "seen",
+      "source": "https://www.artvisitguide.com/jeronimos-monastery-lisbon-tickets-guide/",
+      "checked": "2026-12-24"
+     },
+     "move": {
+      "mode": "transit",
+      "minutes": 35
+     },
+     "closed": [
+      1,
+      "2027-06-13"
+     ],
+     "note": "9:30~17:30, 월요일 휴관",
+     "link": "https://www.artvisitguide.com/jeronimos-monastery-lisbon-tickets-guide/"
+    },
+    {
+     "type": "food",
+     "time": "11:40",
+     "end": "12:20",
+     "title": "파스테이스 드 벨렝",
+     "place": {
+      "name": "Pastéis de Belém",
+      "lat": 38.6975,
+      "lon": -9.2032
+     },
+     "cost": {
+      "amount": 6,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 5
+     }
+    },
+    {
+     "type": "sight",
+     "time": "12:45",
+     "end": "13:45",
+     "title": "벨렝 탑",
+     "place": {
+      "name": "Torre de Belém",
+      "lat": 38.6916,
+      "lon": -9.216
+     },
+     "cost": {
+      "amount": 15,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 18
+     },
+     "closed": [
+      1
+     ],
+     "note": "복원을 마치고 2026년 5월 다시 열었어요",
+     "link": "https://www.theportugalnews.com/news/2026-05-30/emblematic-monument-in-portugal-to-reopen/1030166"
+    },
+    {
+     "type": "shop",
+     "time": "15:00",
+     "end": "18:00",
+     "title": "LX 팩토리 구경",
+     "place": {
+      "name": "LX Factory",
+      "lat": 38.7035,
+      "lon": -9.1789
+     },
+     "move": {
+      "mode": "transit",
+      "minutes": 25
+     }
+    },
+    {
+     "type": "food",
+     "time": "19:30",
+     "end": "21:00",
+     "title": "LX 팩토리 근처 저녁",
+     "place": {
+      "name": "Alcântara",
+      "lat": 38.7045,
+      "lon": -9.1775
+     },
+     "cost": {
+      "amount": 22,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 5
+     }
+    }
+   ]
+  },
+  {
+   "date": "2027-06-07",
+   "city": "신트라",
+   "title": "구름 위의 궁전",
+   "items": [
+    {
+     "type": "move",
+     "time": "08:40",
+     "end": "09:25",
+     "title": "호시우역에서 신트라행 기차",
+     "place": {
+      "name": "Rossio Station",
+      "lat": 38.7145,
+      "lon": -9.1408
+     },
+     "cost": {
+      "amount": 5,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "train",
+      "minutes": 42
+     }
+    },
+    {
+     "type": "sight",
+     "time": "10:30",
+     "end": "13:00",
+     "title": "페나 궁전",
+     "place": {
+      "name": "Palácio da Pena",
+      "lat": 38.7876,
+      "lon": -9.3906
+     },
+     "cost": {
+      "amount": 20,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "bus",
+      "minutes": 25
+     },
+     "link": "https://parquesdesintra.pt/en/plan-your-visit/new-tickets-pnp-1-1",
+     "note": "시간 지정 입장. 문에서 궁전까지 걸어서 30분"
+    },
+    {
+     "type": "food",
+     "time": "13:45",
+     "end": "14:45",
+     "title": "신트라 마을에서 점심",
+     "place": {
+      "name": "Sintra",
+      "lat": 38.797,
+      "lon": -9.3903
+     },
+     "cost": {
+      "amount": 15,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "bus",
+      "minutes": 20
+     }
+    },
+    {
+     "type": "sight",
+     "time": "16:00",
+     "end": "17:15",
+     "title": "유럽의 서쪽 끝, 호카곶",
+     "place": {
+      "name": "Cabo da Roca",
+      "lat": 38.7804,
+      "lon": -9.4989
+     },
+     "cost": {
+      "amount": 4.5,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "bus",
+      "minutes": 45
+     },
+     "alt": {
+      "title": "레갈레이라 별장",
+      "note": "안개가 짙으면 바다가 안 보여요"
+     }
+    }
+   ]
+  },
+  {
+   "date": "2027-06-08",
+   "city": "리스본",
+   "title": "아무것도 안 하는 날",
+   "items": [
+    {
+     "type": "rest",
+     "time": "10:30",
+     "end": "12:00",
+     "title": "늦잠과 동네 커피",
+     "cost": {
+      "amount": 5,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    },
+    {
+     "type": "food",
+     "time": "12:30",
+     "end": "14:00",
+     "title": "타임아웃 마켓",
+     "place": {
+      "name": "Time Out Market",
+      "lat": 38.707,
+      "lon": -9.1459
+     },
+     "cost": {
+      "amount": 18,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 12
+     }
+    },
+    {
+     "type": "move",
+     "time": "18:00",
+     "end": "18:15",
+     "title": "페리 타고 강 건너기",
+     "place": {
+      "name": "Cais do Sodré",
+      "lat": 38.7058,
+      "lon": -9.1447
+     },
+     "cost": {
+      "amount": 1.5,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "ferry",
+      "minutes": 10
+     }
+    },
+    {
+     "type": "food",
+     "time": "19:30",
+     "end": "21:30",
+     "title": "카실랴스 강변 저녁",
+     "place": {
+      "name": "Cacilhas",
+      "lat": 38.6865,
+      "lon": -9.156
+     },
+     "cost": {
+      "amount": 28,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 15
+     },
+     "note": "해 지는 쪽으로 앉기"
+    }
+   ]
+  },
+  {
+   "date": "2027-06-09",
+   "city": "포르투",
+   "title": "북쪽으로",
+   "items": [
+    {
+     "type": "move",
+     "time": "10:00",
+     "end": "13:00",
+     "title": "포르투행 고속열차",
+     "place": {
+      "name": "Santa Apolónia",
+      "lat": 38.7139,
+      "lon": -9.1226
+     },
+     "cost": {
+      "amount": 34,
+      "currency": "EUR",
+      "basis": "seen",
+      "source": "https://www.seat61.com/trains-and-routes/lisbon-to-porto-by-train",
+      "checked": "2026-12-24"
+     },
+     "move": {
+      "mode": "train",
+      "minutes": 178
+     },
+     "link": "https://www.seat61.com/trains-and-routes/lisbon-to-porto-by-train",
+     "note": "60일 전에 열리고, 일찍 사면 9.5유로부터"
+    },
+    {
+     "type": "food",
+     "time": "14:00",
+     "end": "15:15",
+     "title": "프란세지냐 도전",
+     "place": {
+      "name": "Porto",
+      "lat": 41.147,
+      "lon": -8.608
+     },
+     "cost": {
+      "amount": 14,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    },
+    {
+     "type": "sight",
+     "time": "16:00",
+     "end": "18:00",
+     "title": "히베이라 강가 산책",
+     "place": {
+      "name": "Ribeira",
+      "lat": 41.1406,
+      "lon": -8.6132
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 15
+     }
+    },
+    {
+     "type": "sight",
+     "time": "20:15",
+     "end": "21:30",
+     "title": "다리 위에서 노을",
+     "place": {
+      "name": "Jardim do Morro",
+      "lat": 41.1379,
+      "lon": -8.609
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 18
+     }
+    }
+   ]
+  },
+  {
+   "date": "2027-06-10",
+   "city": "포르투",
+   "title": "파란 타일과 책",
+   "note": "포르투갈의 날(공휴일)이라 쉬는 가게가 있어요",
+   "items": [
+    {
+     "type": "sight",
+     "time": "09:30",
+     "end": "10:30",
+     "title": "렐루 서점",
+     "place": {
+      "name": "Livraria Lello",
+      "lat": 41.1469,
+      "lon": -8.6149
+     },
+     "cost": {
+      "amount": 10,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "closed": [
+      "2027-06-24"
+     ],
+     "link": "https://www.headout.com/lello-library-tickets/entry-ticket-to-lello-library-e-21296/",
+     "note": "입장료는 책값에서 빠져요"
+    },
+    {
+     "type": "sight",
+     "time": "11:00",
+     "end": "11:40",
+     "title": "상벤투역의 타일 벽",
+     "place": {
+      "name": "São Bento",
+      "lat": 41.1456,
+      "lon": -8.6105
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 8
+     }
+    },
+    {
+     "type": "food",
+     "time": "12:30",
+     "end": "14:00",
+     "title": "시장에서 점심",
+     "place": {
+      "name": "Mercado do Bolhão",
+      "lat": 41.1494,
+      "lon": -8.6072
+     },
+     "cost": {
+      "amount": 15,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 10
+     },
+     "alt": {
+      "title": "강가 식당",
+      "note": "공휴일에 시장이 쉬면"
+     }
+    },
+    {
+     "type": "activity",
+     "time": "16:00",
+     "end": "17:30",
+     "title": "포트와인 저장고",
+     "place": {
+      "name": "Vila Nova de Gaia",
+      "lat": 41.1373,
+      "lon": -8.614
+     },
+     "cost": {
+      "amount": 20,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 28
+     }
+    }
+   ]
+  },
+  {
+   "date": "2027-06-11",
+   "city": "포르투",
+   "title": "대서양에 발 담그기",
+   "items": [
+    {
+     "type": "move",
+     "time": "11:00",
+     "end": "11:30",
+     "title": "강을 따라 바다까지 트램",
+     "place": {
+      "name": "Infante",
+      "lat": 41.1408,
+      "lon": -8.6155
+     },
+     "cost": {
+      "amount": 5,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "transit",
+      "minutes": 30
+     }
+    },
+    {
+     "type": "activity",
+     "time": "11:45",
+     "end": "14:00",
+     "title": "포즈 해변",
+     "place": {
+      "name": "Foz do Douro",
+      "lat": 41.149,
+      "lon": -8.675
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 10
+     }
+    },
+    {
+     "type": "food",
+     "time": "19:00",
+     "end": "21:00",
+     "title": "마토지뉴스 숯불 생선",
+     "place": {
+      "name": "Matosinhos",
+      "lat": 41.182,
+      "lon": -8.689
+     },
+     "cost": {
+      "amount": 30,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "bus",
+      "minutes": 25
+     }
+    }
+   ]
+  },
+  {
+   "date": "2027-06-12",
+   "city": "리스본",
+   "title": "온 동네가 춤추는 밤",
+   "items": [
+    {
+     "type": "move",
+     "time": "11:00",
+     "end": "14:00",
+     "title": "다시 리스본으로",
+     "place": {
+      "name": "Campanhã",
+      "lat": 41.1488,
+      "lon": -8.5852
+     },
+     "cost": {
+      "amount": 34,
+      "currency": "EUR",
+      "basis": "seen",
+      "source": "https://www.seat61.com/trains-and-routes/lisbon-to-porto-by-train",
+      "checked": "2026-12-24"
+     },
+     "move": {
+      "mode": "train",
+      "minutes": 178
+     }
+    },
+    {
+     "type": "rest",
+     "time": "15:00",
+     "end": "18:00",
+     "title": "짐 풀고 쉬기",
+     "place": {
+      "name": "Alfama",
+      "lat": 38.7125,
+      "lon": -9.129
+     }
+    },
+    {
+     "type": "activity",
+     "time": "20:00",
+     "title": "산투 안토니우 축제",
+     "place": {
+      "name": "Alfama",
+      "lat": 38.7117,
+      "lon": -9.13
+     },
+     "cost": {
+      "amount": 25,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 5
+     },
+     "note": "골목마다 정어리 굽는 연기와 음악. 귀중품은 두고 나가기"
+    }
+   ]
+  },
+  {
+   "date": "2027-06-13",
+   "city": "리스본",
+   "title": "마지막 타르트",
+   "items": [
+    {
+     "type": "food",
+     "time": "10:30",
+     "end": "12:00",
+     "title": "느린 아침",
+     "place": {
+      "name": "Baixa",
+      "lat": 38.7115,
+      "lon": -9.1385
+     },
+     "cost": {
+      "amount": 12,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    },
+    {
+     "type": "shop",
+     "time": "12:15",
+     "end": "14:00",
+     "title": "통조림과 비누 사기",
+     "place": {
+      "name": "Rossio",
+      "lat": 38.7139,
+      "lon": -9.1394
+     },
+     "cost": {
+      "amount": 30,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "walk",
+      "minutes": 5
+     }
+    },
+    {
+     "type": "move",
+     "time": "17:00",
+     "end": "17:40",
+     "title": "공항으로",
+     "place": {
+      "name": "리스본 공항",
+      "lat": 38.7742,
+      "lon": -9.1342
+     },
+     "cost": {
+      "amount": 2.5,
+      "currency": "EUR",
+      "basis": "estimate"
+     },
+     "move": {
+      "mode": "transit",
+      "minutes": 40
+     }
+    }
+   ]
+  }
+ ],
+ "bookings": [
+  {
+   "title": "축제날 숙소",
+   "due": "2027-01-31",
+   "why": "가장 먼저 동나요"
+  },
+  {
+   "title": "항공권",
+   "due": "2027-02-28",
+   "link": "https://www.koreanair.com/flights/ko/flights-from-seoul-to-lisbon",
+   "why": "얼리버드 요금은 바뀔 수 있어요"
+  },
+  {
+   "title": "리스본, 포르투 숙소",
+   "due": "2027-03-15",
+   "why": "무료 취소되는 방으로"
+  },
+  {
+   "title": "고속열차",
+   "due": "2027-04-10",
+   "link": "https://www.seat61.com/trains-and-routes/lisbon-to-porto-by-train",
+   "why": "60일 전에 열려요"
+  },
+  {
+   "title": "페나 궁전 시간 예약",
+   "due": "2027-05-24",
+   "link": "https://parquesdesintra.pt/en/plan-your-visit/new-tickets-pnp-1-1"
+  },
+  {
+   "title": "렐루 서점 입장권",
+   "due": "2027-06-03",
+   "link": "https://www.headout.com/lello-library-tickets/entry-ticket-to-lello-library-e-21296/"
+  }
+ ],
+ "packing": [
+  {
+   "title": "여권"
+  },
+  {
+   "title": "편한 운동화 (언덕, 돌길)"
+  },
+  {
+   "title": "얇은 겉옷"
+  },
+  {
+   "title": "선크림"
+  },
+  {
+   "title": "장바구니"
+  },
+  {
+   "title": "보조배터리"
+  }
+ ],
+ "phrases": [
+  {
+   "local": "Bom dia!",
+   "say": "봉 디아",
+   "meaning": "좋은 아침이에요"
+  },
+  {
+   "local": "Obrigado / Obrigada",
+   "say": "오브리가두 / 오브리가다",
+   "meaning": "고마워요"
+  },
+  {
+   "local": "A conta, por favor.",
+   "say": "아 콩타, 포르 파보르",
+   "meaning": "계산서 주세요"
+  },
+  {
+   "local": "Uma mesa para três, por favor.",
+   "say": "우마 메자 파라 트레스, 포르 파보르",
+   "meaning": "세 명 자리 있나요?"
+  }
+ ],
+ "sources": [
+  {
+   "title": "대한항공 서울-리스본 요금",
+   "url": "https://www.koreanair.com/flights/ko/flights-from-seoul-to-lisbon",
+   "checked": "2026-10-19"
+  },
+  {
+   "title": "Seat61: Lisbon to Porto",
+   "url": "https://www.seat61.com/trains-and-routes/lisbon-to-porto-by-train",
+   "checked": "2026-12-24"
+  },
+  {
+   "title": "제로니무스 수도원 시간과 요금",
+   "url": "https://www.artvisitguide.com/jeronimos-monastery-lisbon-tickets-guide/",
+   "checked": "2026-12-24"
+  },
+  {
+   "title": "벨렝 탑 재개장",
+   "url": "https://www.theportugalnews.com/news/2026-05-30/emblematic-monument-in-portugal-to-reopen/1030166",
+   "checked": "2026-12-25"
+  },
+  {
+   "title": "페나 궁전 시간 지정 입장",
+   "url": "https://parquesdesintra.pt/en/plan-your-visit/new-tickets-pnp-1-1",
+   "checked": "2026-12-25"
+  },
+  {
+   "title": "렐루 서점",
+   "url": "https://www.headout.com/lello-library-tickets/entry-ticket-to-lello-library-e-21296/",
+   "checked": "2026-11-15"
+  }
+ ],
+ "budget": {
+  "amount": 3800000
+ }
+}

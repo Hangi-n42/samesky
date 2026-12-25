@@ -1,0 +1,42 @@
+# How it works
+
+## No accounts, no server, no keys to paste
+
+A trip is a set of small records (a stop, a booking, a vote, a photo caption). Each has its own clock, and the newest version of a record wins. Every device keeps the whole trip in its own storage and publishes only the records it wrote. Two people editing different things at the same moment therefore never erase each other. If they edit the same thing, the later one wins and the earlier one is in "Changes and undo".
+
+Copies travel through several public [Nostr](https://github.com/nostr-protocol/nips) relays using [NIP-78](https://github.com/nostr-protocol/nips/blob/master/78.md), a format meant for app data. One relay is enough; five are used by default.
+
+| Link | Holds | Can do |
+| --- | --- | --- |
+| Edit link | one random 256-bit secret | read everything, write |
+| View link | the public key and the reading key | read the plan and open records; cannot write, cannot read spending, budget or private records |
+
+Everything after `#` in a link stays in the browser and is never sent to a web server. Content is compressed, then encrypted with AES-256-GCM. Documents are named with an HMAC, so relays see random names. Each photo has its own key, kept in the record it belongs to.
+
+### What this does not protect against
+
+- Anyone with the edit link can read and change the trip. "Replace the links" moves the trip to a new secret; it cannot take back what someone already saw.
+- Relays can see IP addresses, sizes and times.
+- Relays are run by volunteers and may drop data. Every device that opens the trip puts missing documents back, and "Save as a file" makes a full backup. A trip nobody opens for a long time could still disappear from the relays; it stays on the devices that had it.
+- Photos are resized to at most 1440 px on the long side before sending. Keep the originals.
+
+To avoid public relays, run your own (for example [strfry](https://github.com/hoytech/strfry)) and enter its address under More, Language, backup, storage. It becomes part of the links.
+
+## The LLM side
+
+The person's own assistant does the research. The site has no AI inside and needs no API key. [llms.txt](../llms.txt) tells any assistant what to ask, how to compare dates, which facts need a source and how to deliver the file. `core/format.js` checks the result in the browser and in the command line with the same code; when something is wrong the site writes a note the person can paste back to the assistant.
+
+## Files
+
+```
+index.html, style.css, sw.js     the page, offline support
+app/                             screens, sky, photo cards
+core/                            trip format, date ranking, records, encryption, sync (also runs in Node)
+tools/samesky.mjs                command line for agents
+llms.txt, AGENTS.md, schema/     what assistants read
+examples/                        an invented trip and its illustrations
+```
+
+## Your own copy
+
+Fork, then turn on GitHub Pages (Settings, Pages, branch `main`, folder `/`). Replace the site address in `index.html`, `llms.txt`, `app/main.js` and `tools/samesky.mjs`.

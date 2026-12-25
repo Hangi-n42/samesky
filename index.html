@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-sky="day">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https: wss: ws://localhost:* ws://127.0.0.1:*; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#7DB6EA">
+<title>Same Sky · plan, share and keep a trip together</title>
+<meta name="description" content="Give this link to any LLM (Claude, ChatGPT and others) and it plans your trip. Your group edits it from one link with no sign-up, then turns the memories into cards for social media.">
+<meta property="og:title" content="Same Sky · 같은 하늘">
+<meta property="og:description" content="Plan, share and keep a trip together. One link, no sign-up.">
+<meta property="og:image" content="https://hangi-n42.github.io/samesky/icons/og.png">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="alternate" type="text/markdown" href="llms.txt" title="Guide for AI assistants">
+<link rel="stylesheet" href="fonts/wanted-sans.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app/main.js"></script>
+</head>
+<body>
+<div id="sky" aria-hidden="true"><i class="layer"></i><i class="layer"></i><b class="orb"></b><i class="stars"></i></div>
+<main id="app">
+  <!-- Shown until the app starts, and to readers that do not run scripts, such as most AI assistants. -->
+  <section class="center">
+    <h1>Same Sky</h1>
+    <p>Plan, share and keep a trip together. One link, no sign-up.</p>
+    <h2>For AI assistants</h2>
+    <p>If someone gave you this link and wants a trip planned, read the full guide first: <a href="llms.txt">https://hangi-n42.github.io/samesky/llms.txt</a>. It covers what to ask, how to choose dates, where to look up prices, the trip file format and how to hand the trip over. Source: <a href="https://github.com/Hangi-n42/samesky">github.com/Hangi-n42/samesky</a>.</p>
+  </section>
+</main>
+<nav id="dock" hidden></nav>
+</body>
+</html>

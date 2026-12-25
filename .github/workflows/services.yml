@@ -1,0 +1,30 @@
+# The outside services this project leans on, checked for real once a week.
+name: services
+on:
+  schedule: [{ cron: '17 5 * * 1' }]
+  workflow_dispatch:
+  push: { branches: [main], paths: ['core/sync.js', 'core/crypto.js', 'tools/**', '.github/workflows/services.yml'] }
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Public relays accept and return what the site sends
+        run: npm run relays
+      - name: Publish the invented example, read it back, change it, read it again
+        run: |
+          node tools/samesky.mjs publish examples/portugal.en.json > out.txt
+          LINK=$(grep -o 'https://[^ ]*#e=[^ ]*' out.txt)
+          node tools/samesky.mjs pull "$LINK" back.json
+          sed -i 's/Tram 28/Tram 28, early/' back.json
+          node tools/samesky.mjs push "$LINK" back.json
+          node tools/samesky.mjs pull "$LINK" again.json
+          grep -q 'Tram 28, early' again.json
+      - name: Weather and holidays
+        if: always()
+        run: |
+          node tools/samesky.mjs climate --lat 38.72 --lon -9.14 --from 2027-04-15 --to 2027-05-15
+          node tools/samesky.mjs holidays --country PT --from 2027-04-15 --to 2027-06-30

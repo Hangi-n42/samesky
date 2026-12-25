@@ -31,8 +31,8 @@ export function airport(text) {
 }
 
 // ---- what is booked ----
-/** What `booked` holds: the dates it was booked for. When the plan moves later, the two no longer match and the site can say so. */
-export const bookedKey = x => (x.checkin ? `${x.checkin}~${x.checkout}` : `${x.from}>${x.to}@${x.date || ''}`);
+/** What `booked` holds: the dates it was booked for, and which candidate if there are several. When the plan moves later, the two no longer match and the site can say so. */
+export const bookedKey = x => (x.checkin ? `${x.checkin}~${x.checkout}${x.pick ? '#' + x.pick : ''}` : `${x.from}>${x.to}@${x.date || ''}`);
 /** 'open', 'booked' or 'moved' (booked, then the plan changed). A ticked to-do that clearly means this flight or stay counts too. */
 export function stateOf(trip, x) {
   if (x.booked) return x.booked === bookedKey(x) ? 'booked' : 'moved';
@@ -177,7 +177,7 @@ export function coveredBy(trip, b) {
   const fly = FLY.test(title), sleep = SLEEP.test(title);
   if (!fly && !sleep) return none;
   const all = fly ? tickets(trip) : [], low = title.toLowerCase(), has = w => { const x = String(w || '').trim().toLowerCase(); return x.length > 1 && low.includes(x); };
-  const named = sleep ? (trip.stays || []).filter(s => has(cityOf(trip, s)) || has(s.name) || has(s.place?.name)) : [];
+  const named = sleep ? (trip.stays || []).filter(s => has(cityOf(trip, s)) || has(s.name) || has(s.place?.name) || s.options?.some(o => has(o.name))) : [];
   const plural = /[,&+]|모두|전부|\ball\b|\band\b|stays\b|hotels\b/i.test(title);
   const stays = named.length ? named : sleep ? trip.stays || [] : [];
   return { tickets: all, stays, sure: (all.length < 2 || !sleep) && (named.length > 0 || stays.length < 2 || plural), other: false };

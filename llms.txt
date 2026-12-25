@@ -24,7 +24,7 @@ This guide works for any assistant. Use what you have: web search, a browser, a 
 
 You need: destination, the window of possible dates, and how long the trip is. The window can be anything from one week to six months. A window is not the length of the trip: "March to May, 6 nights" means find the best 6 nights between March and May. If someone gives only one period, such as "two weeks in May" or "six months in Asia", treat it as the length and plan the whole of it.
 
-Also useful: number of people, where they leave from, budget per person, food they want, things they want to do, pace, and hard limits (allergies, mobility, children, fixed dates, visas).
+Also useful: number of people, where they leave from, budget per person, where they like to sleep (hotel, ryokan, a whole flat, a hostel, with a bath), food they want, things they want to do, pace, and hard limits (allergies, mobility, children, fixed dates, visas).
 
 If the destination, window or length is missing, ask for everything you need in one short message. For anything else that is missing, choose a sensible default, carry on, and list your assumptions at the end. If the message came from the site's form, it already has everything.
 
@@ -47,18 +47,38 @@ Do not pick dates by feeling. Compare several real candidates.
 
 Only the dates may differ between candidates. A dearer hotel in one of them makes good dates look expensive.
 
-- First fix what you compare: one area, one class (stars, or type and review score), one room type for this group, and the same kind of fare. Use it for every candidate.
+- The hotel used here is a ruler, nothing more. Where the group sleeps is chosen afterwards ("Three places to choose from").
+- First fix what you compare: one area, one class (stars, or type and review score), one room type for this group, and the same kind of fare. Use it for every candidate. If they said what they like, compare that kind: ryokans with ryokans, whole flats with whole flats.
 - Best: the same hotel and room for every candidate. If it costs more on some dates, that is a real difference and counts.
 - If that hotel is full or not shown for one candidate, do not put in whatever is left. Take three hotels in the same area with the same stars and room type and review scores within about 0.5, and use the middle price. Do this for every candidate, not only for the one with the gap.
-- The hotel you put in `stays` is the one you compared with, or one of those three. For a trip with several cities, do this city by city.
+- For a trip with several cities, do this city by city.
 - When stays differ by more than about 25% between candidates, stop and find out why: the dates (a festival, a weekend, a holiday) or the hotel? If it is the hotel, do it again.
 - If you find nothing comparable for a candidate, leave its `cost` out, do not lower its score for price, and say so in `why`, with the flight price you saw. Never choose or reject dates on a comparison like that without telling the person.
 - Say in `why` what the stay was: "same hotel as the others" or "middle of three 3-star twins in Sakae".
 
-`cost` in `dateOptions` is the flights plus the stay, per person, and nothing else: no food, no local transport. That way it can be read rather than guessed, and all candidates count the same things.
+`cost` in `dateOptions` is the flights plus the stay, per person, and nothing else: no food, no local transport. That way it can be read rather than guessed, and all candidates count the same things. Do not change it afterwards to match the place they choose: the site adds up the real budget from `flights` and `stays`.
 
 - `"basis": "seen"` when you read both the flights and the stay on a page for exactly those dates and this many people, also for candidates you did not choose. Adding up seen prices, dividing by the number of people or taking the middle one of three seen prices keeps them seen. Give the flight page as `source`, `checked`, and name the hotel page's site in `why`.
 - `"basis": "estimate"` when either of the two was not read that way. Say which one in `why`.
+
+### Three places to choose from
+
+Once the dates are fixed, look for places to sleep on those dates and let the group choose. Put up to three in the stay's `options`, truly different from each other:
+
+- `"style": "value"`: good reviews for a low price
+- `"style": "location"`: the shortest ways to what they will do
+- `"style": "special"`: a reason to remember it (a ryokan, a bath, a view, an unusual house)
+
+How to do it:
+
+- What they asked for comes first. If they want a ryokan, all three are ryokans that differ in price, place or character. If they named one place, use it and leave `options` out.
+- Each must fit this group: enough beds, free on all nights, within the budget or with a `why` that says how far over.
+- `why` is one short sentence with the best thing and the catch: "Two minutes from the station, but the rooms are small". `note` holds the price in words, as for any stay.
+- Look up each price for the exact dates and head count, by the rules in section 3. A candidate you like but could not price may stay in, as an estimate or without `cost`, with a `note` that starts with "Price not checked". Never make a price up so that three look complete.
+- Two good ones are better than three with a filler. If only one fits, write an ordinary stay without `options`.
+- Mark the one you would book `"chosen": true` and build the days around it. The comparison hotel may be one of the three, but does not have to be.
+- Several cities: do this for each stay of two nights or more. A single night on the way can do with one place.
+- The group may switch, so do not write the name of a candidate in a day's title, a stop or a booking: "Check in and drop the bags", "Hotel in Porto". Give a stop at the hotel `"type": "stay"` and no `place`: the site fills in the chosen one.
 
 ### Tools
 
@@ -126,7 +146,7 @@ Agoda and Trip.com need their own number for the city. About 110 cities are list
 
 - Turn what you read into the file's form with care: this is where a right price becomes a wrong one. Check per person or for all, per night or per stay, with or without tax.
 - A fare for there and back goes on the outbound flight. Leave `cost` out on the way back and write "included in the outbound fare" in its `note`.
-- Look at two sites for the flights, and at three or more places to stay that fit the group. Skip ads, prices only for members, new customers or one credit card, and rooms that are too small.
+- Look at two sites for the flights, and at enough places to stay to find three different ones that fit the group. Skip ads, prices only for members, new customers or one credit card, and rooms that are too small.
 - Take an offer people would really choose. The lowest fare often leaves at 05:00 or has no baggage: say so if you use it.
 - Use your browser if you have one, not only text search. Most of these pages stay empty in a plain text fetch.
 - If a page asks for a login or a captcha, or refuses automated visits, leave it and try the next. Do not try to get round it.
@@ -174,7 +194,7 @@ One JSON object. Fields marked * are required. Leave out what you do not know; d
   "rates": { "EUR": 1700 },                                    1 EUR = 1700 KRW; needed for every other currency you use
   "ratesChecked": "2026-12-25",
   "destination": { "name": "Portugal", "country": "PT", "lat": 38.71, "lon": -9.14, "timezone": "Europe/Lisbon" },   * name
-  "request": { "origin": "ICN", "from": "2027-04-15", "to": "2027-06-30", "nights": 9, "people": 3, "meals": "…", "activities": "…", "pace": "…", "notes": "…" },   no budget or other private matters here: view links show it
+  "request": { "origin": "ICN", "from": "2027-04-15", "to": "2027-06-30", "nights": 9, "people": 3, "stay": "…", "meals": "…", "activities": "…", "pace": "…", "notes": "…" },   no budget or other private matters here: view links show it
   "dates": { "start": "2027-06-04", "end": "2027-06-13" },  *
   "budget": { "amount": 3800000 },                             per person; only the group sees it
   "members": ["Haru", "Mint"],                                 first names or nicknames, only if given
@@ -186,6 +206,10 @@ One JSON object. Fields marked * are required. Leave out what you do not know; d
   ],
   "stays": [
     { "name": "…", "checkin": "2027-06-04", "checkout": "2027-06-09", "place": { "name": "…", "lat": 0, "lon": 0 }, "link": "https://…", "note": "…", "cost": { … } }
+    { "checkin": "2027-06-09", "checkout": "2027-06-12", "options": [        up to three to choose from, instead of name, place, note, link and cost on the stay
+      { "name": "…", "style": "value", "chosen": true, "why": "…", "place": { … }, "note": "…", "link": "https://…", "cost": { … } },
+      { "name": "…", "style": "location", "why": "…", "place": { … }, "note": "…", "cost": { … } }
+    ] }                                                        style: value | location | special
   ],                                                           cost = the whole stay, per person
   "days": [                                                 *  one entry per date, in order
     {
@@ -216,10 +240,10 @@ One JSON object. Fields marked * are required. Leave out what you do not know; d
 The site turns `flights` and `stays` into buttons that open booking sites with the dates and number of people filled in. For that:
 
 - `from` and `to` are 3-letter airport codes ("ICN"). List the way there and the way back as two flights, each with its `date`.
-- Give every stay a `place` with `lat` and `lon` (the neighbourhood is enough), and set `request.people`.
+- Give every stay, or every one of its `options`, a `place` with `lat` and `lon` (the neighbourhood is enough), and set `request.people`.
 - Keep one booking per thing to book, and name it plainly: "Flights", "Hotel in Porto", "Fast train". Put your own `link` in only if you opened that page.
 
-Count flights once: put them in `flights`, and a flight that appears in a day has no cost there. The same goes for `stays`.
+Count flights once: put them in `flights`, and a flight that appears in a day has no cost there. The same goes for `stays`; of the `options` only the chosen one counts.
 
 With a shell, run `node tools/samesky.mjs check trip.json` and fix every ERROR and every warning you can. Without one, check by hand: valid JSON, dates consecutive, no overlaps, nothing on a closed day, travel times believable, a rate for every currency, a source for every seen price, and "Price not checked" in the note of every flight and stay that is an estimate.
 
@@ -254,9 +278,9 @@ TRIP
 
 C. Chat only: put the whole JSON in one ```json code block with nothing left out and no comments. Tell them, in their language: copy this answer, open https://hangi-n42.github.io/samesky/ and press "Make the trip from what I copied" ("복사한 답으로 여행 만들기" in Korean), or "I already have an answer" ("AI의 답을 이미 받았어요") if that is not there. If the file is too long for one message, plan fewer details for later days rather than splitting it.
 
-End with a short message in the person's language: the chosen dates and why, what to book first and by when, and your assumptions. Do not repeat the itinerary in chat.
+End with a short message in the person's language: the chosen dates and why, the places to stay they can choose from, what to book first and by when, and your assumptions. Say that the group can compare those places and vote on the site. Do not repeat the itinerary in chat.
 
-Show the cost per person as a table with a row for flights, stay, food, transport and activities, and these columns: price, seen or estimate, where and when you read it. Under it give two sums: what you saw and what you estimated. Never give one total without saying how much of it was seen.
+Show the cost per person as a table with a row for flights, stay (the chosen one), food, transport and activities, and these columns: price, seen or estimate, where and when you read it. Under it give two sums: what you saw and what you estimated. Never give one total without saying how much of it was seen.
 
 If the site finds a problem, the person will paste back a list of paths and messages. Fix those and send the whole file again.
 
@@ -267,6 +291,9 @@ The person may paste their current file with a request, or give you an edit link
 - Keep every `id` you received, and `asOf` if the file has it. New entries need no id. Removing an entry deletes it from the plan.
 - Change only what was asked, plus what must move because of it.
 - Send back the whole file, not a fragment, in one ```json code block or as a `.json` file. Not as the page from section 6: that would start a second trip. The person copies it and presses "Apply what I copied" ("복사한 답으로 바꾸기") in the trip.
+- In `options`, `chosen` is what the group picked. Change it only when asked, and never on a stay that has `booked`. Keep candidates people added; fill in what is missing there (`place`, `why`, a price you read).
+- `"planned": true` on one of the `options` means the days were timed around that place, but the group has chosen another since. Work out the way from the new place for those nights: the first stop of each day, the way back, check-in, check-out and the ride to the airport or station. Then remove `planned`.
+- When the dates of a stay change, read the prices of all its `options` again.
 - `booked` on a flight or stay is the group's own mark. Leave it as it is, also when you change the dates: the site then warns them.
 - `alt.was` marks a plan B that is the original stop, swapped out by the group. Leave it as it is.
 - Votes, records, spending and what is ticked off as booked live on the site and survive a change.

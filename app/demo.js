@@ -29,7 +29,7 @@ export async function demoData() {
     note(6, 7, 'm3', 'tiles', T('타일 사진만 212장.', '212 photos, all tiles.')),
     note(7, 8, 'm1', 'sea', T('대서양은 유월에도 차갑다. 그래도 들어감.', 'The Atlantic is cold in June. We went in anyway.')),
     note(8, 9, 'm2', 'festa', T('모르는 할머니와 새벽 두 시까지 춤췄다.', 'Danced with a stranger’s grandmother until 2 a.m.')),
-    rec('vote:d2-6~m1', { v: 1 }), rec('vote:d2-6~m2', { v: 1 }, 'm2'), rec('vote:d2-6~m3', { v: 1 }, 'm3'), rec('vote:d4-2~m1', { v: 1 }), rec('vote:d4-2~m3', { v: 1 }, 'm3'), rec('vote:d9-3~m2', { v: 1 }, 'm2'),
+    rec('vote:d2-6~m1', { v: 1 }), rec('vote:d2-6~m2', { v: 1 }, 'm2'), rec('vote:d2-6~m3', { v: 1 }, 'm3'), rec('vote:d4-2~m1', { v: 1 }), rec('vote:d4-2~m3', { v: 1 }, 'm3'), rec('vote:d9-3~m2', { v: 1 }, 'm2'), rec('vote:s2-1~m2', { v: 1 }, 'm2'), rec('vote:s2-3~m2', { v: 1 }, 'm2'), rec('vote:s2-3~m3', { v: 1 }, 'm3'),
     spend(1, 1, T('문어 저녁', 'Octopus dinner'), 78, 'm1', 'food'), spend(2, 2, T('파두 저녁', 'Fado dinner'), 141, 'm2', 'activity'), spend(3, 3, T('수도원 표 3장', 'Monastery tickets'), 54, 'm3', 'activity'), spend(4, 3, T('에그타르트 열두 개', 'A dozen tarts'), 17.4, 'm1', 'food'),
   ] };
 }

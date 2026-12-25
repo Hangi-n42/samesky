@@ -137,20 +137,56 @@
    "note": "Triple room, under 5 minutes from the metro"
   },
   {
-   "name": "Riverside flat in Ribeira",
    "checkin": "2027-06-09",
    "checkout": "2027-06-12",
-   "place": {
-    "name": "Ribeira",
-    "lat": 41.1412,
-    "lon": -8.6128
-   },
-   "cost": {
-    "amount": 180,
-    "currency": "EUR",
-    "basis": "estimate"
-   },
-   "note": "Lots of stairs, pack light"
+   "options": [
+    {
+     "name": "Riverside flat in Ribeira",
+     "style": "location",
+     "chosen": true,
+     "why": "The river and the bridge are at the door. Many stairs, so pack light",
+     "place": {
+      "name": "Ribeira",
+      "lat": 41.1412,
+      "lon": -8.6128
+     },
+     "cost": {
+      "amount": 180,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    },
+    {
+     "name": "Small rooms by the market",
+     "style": "value",
+     "why": "Cheap and handy, next to the market and the metro. The rooms are small",
+     "place": {
+      "name": "Bolhão",
+      "lat": 41.1497,
+      "lon": -8.6059
+     },
+     "cost": {
+      "amount": 126,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    },
+    {
+     "name": "Old villa with a sea view",
+     "style": "special",
+     "why": "The Atlantic outside the window. Half an hour into town by tram",
+     "place": {
+      "name": "Foz do Douro",
+      "lat": 41.1524,
+      "lon": -8.6731
+     },
+     "cost": {
+      "amount": 264,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    }
+   ]
   },
   {
    "name": "One night near Alfama",
@@ -681,6 +717,12 @@
      },
      "link": "https://www.seat61.com/trains-and-routes/lisbon-to-porto-by-train",
      "note": "On sale 60 days ahead, from €9.50 if early"
+    },
+    {
+     "type": "stay",
+     "title": "Check in and drop the bags",
+     "time": "13:20",
+     "end": "13:50"
     },
     {
      "type": "food",

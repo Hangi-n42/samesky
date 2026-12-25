@@ -142,6 +142,7 @@ export function patchAll(list) {
   apply(list.map(([k, part]) => ({ k, v: onto(k, part), t, by: c.device, who: c.me })), 'edit');
   S.sync?.changed();
 }
+export const newId = () => uid();
 export const add = (kind, v) => { const id = uid(); write(`${kind}:${id}`, v); return id; };
 export function replan(file) {
   const c = S.cur, list = planChanges(file);

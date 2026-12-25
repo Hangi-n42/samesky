@@ -365,3 +365,75 @@ test('weather: real forecasts only, rough places only, and plan B only when it i
   assert.equal(b.title, 'Museum'); assert.equal(b.place.lat, 38.7); assert.equal(b.alt.title, 'a'); assert.ok(!W.helpsInRain(b), 'never talks people back into the rain');
   const again = JSON.parse(JSON.stringify({ ...b, ...W.swapped(b) })); assert.deepEqual(again, JSON.parse(JSON.stringify({ ...d.items[0], alt: { ...d.items[0].alt, type: 'sight' } })), 'and back again, whole');
 });
+
+test('places to choose from: one is chosen, prices never mix, friends’ edits survive', async () => {
+  const { bookedKey, stateOf, findStay, coveredBy } = await import('../core/booking.js'), { bedOf, receiptName, neededOn } = await import('../core/receipts.js'), R = await import('../core/stays.js');
+  const eur = (amount, more) => ({ amount, currency: 'EUR', basis: 'estimate', ...more });
+  const file = () => ({ ...tiny(), members: [{ name: 'Ana' }, { name: 'Bo' }], bookings: [{ title: 'Hotel in Lisbon' }], stays: [{ checkin: '2027-05-10', checkout: '2027-05-11', options: [
+    { name: 'Cheap Inn', style: 'value', place: { name: 'North', lat: 38.75, lon: -9.1 }, cost: eur(20) },
+    { name: 'Center House', style: 'location', chosen: true, place: { name: 'Centre', lat: 38.7, lon: -9.101 }, cost: eur(100, { for: 'group' }) },
+    { name: 'Bath Ryokan', style: 'odd', note: 'Price not checked: page did not open' }] }] });
+  assert.deepEqual(check(file()).errors, []);
+  const t0 = normalize(file()), s0 = t0.stays[0];
+  assert.deepEqual([s0.name, s0.cost.amount, s0.pick, s0.options[2].style, s0.options[2].cost], ['Center House', 100, 's1-2', undefined, undefined]);
+  assert.deepEqual(normalize(t0), t0, 'reading it twice changes nothing');
+  assert.equal(estimate(t0, 2).total, 30 * 1700 + 50 * 1700, 'only the chosen one is counted');
+  // Other ways an LLM may write it.
+  const loose = o => normalize({ ...tiny(), stays: [{ name: 'Main', checkin: '2027-05-10', checkout: '2027-05-11', cost: eur(5), ...o }] }).stays[0];
+  assert.deepEqual(loose({ options: [{ name: 'Other' }] }).options.map(o => [o.name, o.chosen]), [['Main', true], ['Other', undefined]]);
+  assert.equal(loose({ options: [{ name: 'Main' }, 'Other'] }).cost.amount, 5);
+  assert.ok(!('options' in loose({ options: [] })) && !('pick' in loose({ options: 'x', pick: 'z' })));
+  assert.ok(check({ ...file(), bookings: [{ title: 'Center House room' }] }).warnings.some(w => /may choose another/.test(w.message)));
+  assert.ok(check({ ...file(), stays: [{ checkin: '2027-05-10', checkout: '2027-05-11', options: [{ why: 'x' }] }] }).errors.some(e => e.path === 'stays[0].options[0].name'));
+
+  const map = new Map(); merge(map, diffTrip(map, file(), 'a', 'm1'));
+  const put = (k, v, by = 'a') => merge(map, [{ k, v, t: Math.max(...[...map.values()].map(r => r.t)) + 1, by }]);
+  const now = () => toTrip(map), stay = () => now().stays[0], raw = k => map.get(k).v;
+  assert.equal(diffTrip(map, toFile(now()), 'a').length, 0, 'a round trip is no change');
+  assert.ok(!('pick' in toFile(now()).stays[0]) && !('name' in toFile(now()).stays[0]));
+  const base = snapshot(map, toFile(now())), answer = toFile(now());
+
+  put('stay:s1', { ...raw('stay:s1'), pick: 's1-1', name: 'Cheap Inn', planned: 's1-2' });
+  assert.deepEqual([stay().name, stay().cost.amount, stay().place.lat], ['Cheap Inn', 20, 38.75]);
+  assert.equal(R.offPlan(stay()).from.name, 'Center House'); assert.ok(R.offPlan(stay()).km > 5);
+  assert.equal(toFile(now()).stays[0].options[1].planned, true);
+  put('bed:x9', { stay: 's1', name: 'Found by Bo', place: { name: 'Found by Bo' } }, 'b');
+  // The AI answers from what it was given: the choice and the new place made meanwhile stay.
+  answer.title = 'Renamed'; answer.stays[0].options[2].cost = eur(70);
+  merge(map, diffTrip(map, fitTo(map, answer), 'a', 'm1', { base }));
+  assert.deepEqual([now().title, stay().name, stay().options.length, stay().options.find(o => o.name === 'Bath Ryokan').cost.amount], ['Renamed', 'Cheap Inn', 4, 70]);
+  // Without ids it is still the same stay with the same candidates.
+  const bare = toFile(now()); delete bare.stays[0].id; bare.stays[0].options.forEach(o => delete o.id);
+  assert.deepEqual(fitTo(map, bare).stays[0].options.map(o => o.id), stay().options.map(o => o.id));
+  // The AI adjusted the days: the mark goes away.
+  const done = toFile(now()); done.stays[0].options.forEach(o => delete o.planned);
+  merge(map, diffTrip(map, done, 'a', 'm1', { base: snapshot(map, toFile(now())) })); assert.equal(R.offPlan(stay()), null);
+
+  // Votes, a split and nearness.
+  for (const [b, m] of [['s1-1', 'm1'], ['s1-2', 'm1'], ['s1-2', 'm2'], ['s1-1', 'm2'], ['s1-3', 'gone']]) put(`vote:${b}~${m}`, { v: 1 });
+  const y = R.tally(now(), stay()); assert.deepEqual([y.voters, y.most, y.top.map(o => o.id)], [2, 2, ['s1-1', 's1-2']]);
+  assert.equal(Math.round(R.extra(now(), stay(), stay().options[1], 2)), 30 * 1700); assert.equal(R.extra(now(), stay(), stay().options.find(o => o.id === 'x9'), 2), null);
+
+  // The search follows the choice; a booking belongs to one place.
+  assert.match(findStay(now(), stay(), { people: 2, today: '2027-01-01' }).sites[0].url, /latitude=38\.75&/);
+  assert.ok(coveredBy(now(), { title: 'Bath Ryokan hotel' }).sure);
+  put('stay:s1', { ...raw('stay:s1'), booked: bookedKey(stay()) }); put('receipt:stay_s1', { for: ['stay:s1'], name: 'Cheap Inn', code: 'C1', private: true });
+  assert.equal(stateOf(now(), stay()), 'booked'); assert.ok(!R.undecided(now(), stay(), '2027-01-01'));
+  put('stay:s1', { ...raw('stay:s1'), pick: 's1-2', name: 'Center House' });
+  assert.equal(stateOf(now(), stay()), 'moved'); assert.equal(receiptName(now(), now().receipts[0]), 'Cheap Inn'); assert.equal(neededOn(now(), '2027-05-10')[0].name, 'Cheap Inn'); assert.equal(bedOf(stay(), now().receipts[0]).place.lat, 38.75);
+  // The chosen one disappears: another candidate stands in, whole.
+  put('bed:s1-2', null); assert.deepEqual([stay().name, stay().cost.amount], ['Cheap Inn', 20]);
+
+  // A backup keeps all of it; an old trip gains candidates and stays booked only for the same place.
+  const copy = new Map(); merge(copy, diffTrip(copy, normalize(toFile(now())), 'z')); assert.deepEqual(toTrip(copy).stays[0].options.map(o => o.name), stay().options.map(o => o.name));
+  for (const [name, state] of [['Inn', 'booked'], ['Else', 'moved']]) {
+    const m = new Map(), old = normalize({ ...tiny(), stays: [{ ...tiny().stays[0], booked: '2027-05-10~2027-05-11' }] }); merge(m, diffTrip(m, old, 'a'));
+    assert.ok(!('options' in toTrip(m).stays[0]) && !('pick' in toTrip(m).stays[0])); assert.equal(diffTrip(m, toFile(toTrip(m)), 'a').length, 0);
+    const next = toFile(toTrip(m)); next.stays = [{ id: 's1', checkin: '2027-05-10', checkout: '2027-05-11', options: [{ name, chosen: true }, { name: 'New' }] }];
+    merge(m, diffTrip(m, next, 'a')); assert.equal(stateOf(toTrip(m), toTrip(m).stays[0]), state, name);
+  }
+  // A stop at the hotel follows the choice; one at the airport hotel does not.
+  const day = { date: '2027-05-10' };
+  assert.equal(R.hotelAt(now(), day, { type: 'stay', title: 'Check in' }).name, 'Cheap Inn');
+  assert.equal(R.hotelAt(now(), day, { type: 'stay', title: 'x', place: { name: 'Elsewhere', lat: 1, lon: 1 } }), null);
+});

@@ -1,5 +1,6 @@
 // What is known about a finished booking: its code, a note, and which part of the plan it belongs to. Pure functions.
 // The money paid is an ordinary `expense` with the same id as the receipt, so it exists once and settles up once.
+import { dress } from './format.js';
 import { tickets, coveredBy, partsOf, stateOf, refOf, partOf } from './booking.js';
 
 /** One id per booking, the same on every device, so two people filling it in at once write the same record. */
@@ -19,6 +20,13 @@ export function nameOfRefs(trip, refs) {
   const list = refs.map(r => partOf(trip, r)).filter(Boolean), x = list[0];
   if (!x) return '';
   return x.title || x.name || [x.from, ...list.map(f => f.to)].join(' → ');
+}
+
+/** The place a receipt was written for. When the group has chosen another one since, the old code must not appear under the new name. */
+export const bedOf = (stay, r) => { const o = stay.options?.find(x => x.name === r.name && x.id !== stay.pick); return o ? dress(stay, o) : stay; };
+export function receiptName(trip, r) {
+  const s = r.for[0]?.startsWith('stay:') && partOf(trip, r.for[0]);
+  return (s ? bedOf(s, r).name : nameOfRefs(trip, r.for)) || r.name || '';
 }
 
 // ---- which stop of a day a booking is for ----
@@ -50,7 +58,7 @@ export function neededOn(trip, date) {
     const fly = parts.find(p => p.ref.startsWith('flight:') && p.x.date === date), bed = parts.find(p => p.ref.startsWith('stay:') && p.x.checkin <= date && date < p.x.checkout);
     const todo = parts.find(p => p.ref.startsWith('booking:')), stop = todo && stopOf(trip, todo.x), day = todo && (r.day ? trip.days.find(d => d.id === r.day) : stop?.day);
     if (fly) out.push({ r, time: fly.x.time || bookedTime(trip, date) || '', name: `${fly.x.from} → ${fly.x.to}` });
-    else if (bed) out.push({ r, time: '', stay: bed.x, first: bed.x.checkin === date, name: bed.x.name });
+    else if (bed) out.push({ r, time: '', stay: bed.x, first: bed.x.checkin === date, name: bedOf(bed.x, r).name });
     else if (day?.date === date) out.push({ r, time: (stop?.day === day && stop.it.time) || '', name: todo.x.title });
   }
   return out.sort((a, b) => !!a.stay - !!b.stay || (a.time || '99').localeCompare(b.time || '99'));

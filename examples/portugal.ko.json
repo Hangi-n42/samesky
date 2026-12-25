@@ -137,20 +137,56 @@
    "note": "3인실, 지하철역에서 5분 안쪽"
   },
   {
-   "name": "히베이라 강가 숙소",
    "checkin": "2027-06-09",
    "checkout": "2027-06-12",
-   "place": {
-    "name": "Ribeira",
-    "lat": 41.1412,
-    "lon": -8.6128
-   },
-   "cost": {
-    "amount": 180,
-    "currency": "EUR",
-    "basis": "estimate"
-   },
-   "note": "계단이 많아서 짐은 가볍게"
+   "options": [
+    {
+     "name": "히베이라 강가 숙소",
+     "style": "location",
+     "chosen": true,
+     "why": "강과 다리가 문 앞이에요. 계단이 많아서 짐은 가볍게",
+     "place": {
+      "name": "Ribeira",
+      "lat": 41.1412,
+      "lon": -8.6128
+     },
+     "cost": {
+      "amount": 180,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    },
+    {
+     "name": "시장 옆 작은 방",
+     "style": "value",
+     "why": "시장과 지하철역이 바로 옆이라 싸고 편해요. 방은 좁아요",
+     "place": {
+      "name": "Bolhão",
+      "lat": 41.1497,
+      "lon": -8.6059
+     },
+     "cost": {
+      "amount": 126,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    },
+    {
+     "name": "바다가 보이는 옛 저택",
+     "style": "special",
+     "why": "창밖이 대서양이에요. 시내까지 트램으로 30분 걸려요",
+     "place": {
+      "name": "Foz do Douro",
+      "lat": 41.1524,
+      "lon": -8.6731
+     },
+     "cost": {
+      "amount": 264,
+      "currency": "EUR",
+      "basis": "estimate"
+     }
+    }
+   ]
   },
   {
    "name": "알파마 근처 하룻밤",
@@ -681,6 +717,12 @@
      },
      "link": "https://www.seat61.com/trains-and-routes/lisbon-to-porto-by-train",
      "note": "60일 전에 열리고, 일찍 사면 9.5유로부터"
+    },
+    {
+     "type": "stay",
+     "title": "체크인하고 짐 맡기기",
+     "time": "13:20",
+     "end": "13:50"
     },
     {
      "type": "food",

@@ -3,16 +3,17 @@ import * as M from './state.js';
 import { S, canEdit, me, now, phase } from './state.js';
 import { setSky, hourOf } from './sky.js';
 import * as V from './views.js';
+import { chooser, atHotel, signed, ro } from './choose.js';
 import { deck, draw, toBlob, zip, SIZES, STYLES } from './cards.js';
 import { demoData } from './demo.js';
-import { check, extractTrip, normalize, estimate, ITEM_TYPES, addDays } from '../core/format.js';
+import { check, extractTrip, normalize, estimate, ITEM_TYPES, BED, addDays } from '../core/format.js';
 import { keysFromHash, linkHash, unpackLink } from '../core/crypto.js';
 import { swapped } from '../core/weather.js';
 import { shiftDay, changesOf } from '../core/shift.js';
 import { kindOf } from '../core/records.js';
 import { RELAYS } from '../core/sync.js';
 import { tickets, bookedKey, stateOf, coveredBy, coveringOf, partsOf, finished, refOf, partOf } from '../core/booking.js';
-import { receiptId, receiptOf, targetsOf, nameOfRefs, stopOf, bookedStops } from '../core/receipts.js';
+import { receiptId, receiptOf, receiptName, targetsOf, nameOfRefs, stopOf, bookedStops } from '../core/receipts.js';
 
 const app = $('#app'), dock = $('#dock'), BASE = location.href.replace(/[#?].*$/, '');
 const VIEWS = { home: ['house', T('홈', 'Home')], days: ['days', T('일정', 'Days')], money: ['money', T('돈', 'Money')], records: ['camera', T('기록', 'Records')], more: ['more', T('더보기', 'More')] };
@@ -105,11 +106,12 @@ function welcome() {
 
 // ---------- the start page ----------
 const LIKES = {
+  stays: T('호텔,료칸·전통 숙소,집 전체 빌리기,호스텔,온천·대욕장,역에서 가까운 곳,조식', 'Hotel,Traditional inn,A whole flat,Hostel,Spa or bath,Near a station,Breakfast').split(','),
   meals: T('현지 골목 식당,시장 음식,해산물,고기,디저트와 카페,채식,술 한잔,한 번은 근사하게', 'Neighbourhood places,Markets,Seafood,Meat,Cafés and desserts,Vegetarian,Drinks,One fancy meal').split(','),
   activities: T('걷기 좋은 동네,전망과 노을,미술관,자연과 등산,바다,온천과 휴식,축제와 공연,쇼핑,체험과 수업,아이와 함께', 'Walkable areas,Views and sunsets,Museums,Nature and hikes,Beaches,Spas and rest,Festivals and shows,Shopping,Classes,With kids').split(','),
 };
 const PACE = [T('느긋하게', 'Slow'), T('적당히', 'Balanced'), T('꽉 차게', 'Packed')];
-const draft = Object.assign({ to: '', from: '', origin: '', start: '', end: '', nights: 6, people: 2, budget: '', meals: [], activities: [], pace: PACE[1], notes: '' }, JSON.parse(sessionStorage.getItem('draft') || '{}'));
+const draft = Object.assign({ to: '', from: '', origin: '', start: '', end: '', nights: 6, people: 2, budget: '', meals: [], activities: [], stays: [], pace: PACE[1], notes: '' }, JSON.parse(sessionStorage.getItem('draft') || '{}'));
 
 async function start() {
   landing = true; dock.hidden = true;
@@ -133,6 +135,7 @@ async function start() {
     <p class="on">${T('기간은 넓게 잡아도 돼요. 그 안에서 가격과 날씨가 가장 좋은 날을 AI가 골라요.', 'Keep the window wide. Your AI finds the days with the best price and weather inside it.')}</p>
     <div class="card"><fieldset><legend>${T('먹고 싶은 것', 'Food')}</legend><div class="chips">${LIKES.meals.map(x => html`<button type="button" class="chip" data-like="meals" aria-pressed="${String(draft.meals.includes(x))}">${x}</button>`)}</div></fieldset>
       <fieldset><legend>${T('하고 싶은 것', 'Things to do')}</legend><div class="chips">${LIKES.activities.map(x => html`<button type="button" class="chip" data-like="activities" aria-pressed="${String(draft.activities.includes(x))}">${x}</button>`)}</div></fieldset>
+      <fieldset><legend>${T('자고 싶은 곳', 'Where to sleep')}</legend><div class="chips">${LIKES.stays.map(x => html`<button type="button" class="chip" data-like="stays" aria-pressed="${String(draft.stays.includes(x))}">${x}</button>`)}</div></fieldset>
       <fieldset><legend>${T('하루의 속도', 'Pace')}</legend><div class="chips">${PACE.map(x => html`<button type="button" class="chip" data-pace aria-pressed="${String(draft.pace === x)}">${x}</button>`)}</div></fieldset>
       <div class="two"><label>${T('출발하는 곳', 'Leaving from')}<input name="origin" value="${draft.origin}" placeholder="${T('서울', 'Seoul')}"></label><label>${T('1인 예산', 'Budget each')}<input name="budget" value="${draft.budget}" placeholder="${T('200만 원', '$1,500')}"></label></div>
       <label>${T('꼭 지켜 줬으면 하는 것', 'Anything it must respect')}<textarea name="notes" rows="2" placeholder="${T('무릎이 약한 사람이 있어요. 해산물 알레르기.', 'Someone has a bad knee. Shellfish allergy.')}">${draft.notes}</textarea></label></div>
@@ -161,6 +164,7 @@ function promptText() {
     L(`- 인원: ${d.people}명`, `- People: ${d.people}`),
     !!d.origin && L(`- 출발: ${d.origin}`, `- Leaving from: ${d.origin}`), !!d.budget && L(`- 1인 예산: ${d.budget}`, `- Budget per person: ${d.budget}`),
     d.meals.length > 0 && L(`- 먹고 싶은 것: ${d.meals.join(', ')}`, `- Food: ${d.meals.join(', ')}`), d.activities.length > 0 && L(`- 하고 싶은 것: ${d.activities.join(', ')}`, `- Things to do: ${d.activities.join(', ')}`),
+    d.stays.length > 0 && L(`- 자고 싶은 곳: ${d.stays.join(', ')}`, `- Where to sleep: ${d.stays.join(', ')}`),
     L(`- 속도: ${d.pace}`, `- Pace: ${d.pace}`), !!d.notes && L(`- 꼭 지킬 것: ${d.notes}`, `- Must respect: ${d.notes}`), '',
     L('항공권과 숙소 가격은 예약 사이트에서 이 날짜와 인원으로 직접 보고, 어디서 언제 봤는지 남겨 줘. 못 본 가격은 못 봤다고 분명히 써 줘.', 'Read flight and hotel prices on booking sites for these dates and this many people, and note where and when. Say clearly which prices you could not check.'),
     L('한국어로 써 줘. 다 되면 안내의 "Hand it over"대로, 내가 누르기만 하면 여행이 열리는 링크나 버튼으로 줘.', 'Write in English. When it is done, follow "Hand it over" in the guide: give me a link or a button that opens the trip with one press.'),
@@ -275,7 +279,7 @@ function costNote(c) {
 function detail(id, from) {
   const { it, d: day } = findItem(id); if (!it) return;
   const stop = bookedStops(S.trip).get(id), code = stop ? V.codeChip(stop.refs, stop.booked) : '';
-  const p = it.place, d = sheet(html`<p class="sub">${fmtDate(day.date)} · ${it.time || T('시간 자유', 'Any time')}${it.end ? `–${it.end}` : ''}</p><h2 class="xl">${it.title}</h2>${it.note ? html`<p class="lead">${it.note}</p>` : ''}
+  const p = atHotel(it, day).place, d = sheet(html`<p class="sub">${fmtDate(day.date)} · ${it.time || T('시간 자유', 'Any time')}${it.end ? `–${it.end}` : ''}</p><h2 class="xl">${it.title}</h2>${it.note ? html`<p class="lead">${it.note}</p>` : ''}
     ${p?.name ? html`<div class="placebox">${icon('map')}<span><strong>${p.name}</strong>${it.move ? html`<small>${V.MOVES[it.move.mode]}${it.move.minutes ? ` ${V.mins(it.move.minutes)}` : ''}</small>` : ''}${it.closes ? html`<small>${T(`${it.closes}에 문을 닫아요`, `Shuts at ${it.closes}`)}</small>` : ''}</span></div><div class="duo"><a class="btn" href="${V.mapUrl(p)}" target="_blank" rel="noopener noreferrer">${icon('map')}${T('지도', 'Map')}</a><a class="btn main" href="${V.wayUrl(p)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a></div>` : ''}
     ${code ? html`<div class="chips">${code}</div>` : ''}
     ${it.cost ? html`<div class="fact"><b>${V.costText(it.cost)}</b><span>${it.cost.for === 'group' ? T('일행 전체', 'for the group') : T('한 사람', 'per person')} · ${costNote(it.cost)}</span></div>` : ''}
@@ -487,7 +491,7 @@ function booked(list) {
 function keep(refs, back) {
   if (!canEdit()) return;
   refs = refs.filter(part); if (!refs.length) return;
-  const t = S.trip, r = receiptOf(t, refs), id = r?.id || receiptId(refs), paid = t.expenses.find(e => e.id === id), name = nameOfRefs(t, refs);
+  const t = S.trip, r = receiptOf(t, refs), id = r?.id || receiptId(refs), paid = t.expenses.find(e => e.id === id), name = r ? receiptName(t, r) : nameOfRefs(t, refs);
   const todo = refs[0].startsWith('booking:') ? part(refs[0]) : null, stop = todo ? stopOf(t, todo) : null, dayId = r?.day || stop?.day.id, who = paid?.paidBy || S.cur.me || t.members[0]?.id, split = paid?.split || t.members.map(m => m.id);
   let saved = false;
   const d = sheet(html`<h2>${back ? T('예약했어요! 번호도 적어 둘까요?', 'Booked! Keep the code here too?') : name}</h2><p>${T('적어 두면 필요한 날 홈에 떠요. 보기만 하는 링크로는 보이지 않아요.', 'It shows up on the home screen the day you need it. The view link never shows it.')}</p><form class="form">
@@ -523,10 +527,100 @@ function keep(refs, back) {
     d.shut(); toast(T('저장했어요', 'Saved'));
   };
   if ($('[data-cancel]', d)) $('[data-cancel]', d).onclick = () => {
-    const keys = ['receipt:' + id, 'expense:' + id], was = keys.map(k => S.cur.records.get(k)?.v), again = mark(refs, false);
-    keys.forEach((k, i) => { if (was[i]) M.write(k, null); });
-    d.shut(); toast(was[1] ? T('예약 표시와 낸 돈을 지웠어요', 'Booking and payment removed') : T('예약 표시를 지웠어요', 'No longer marked as booked'), { action: T('되돌리기', 'Undo'), run: () => { again(); keys.forEach((k, i) => { if (was[i]) M.write(k, was[i]); }); } });
+    const c = cancel(refs);
+    d.shut(); toast(c.paid ? T('예약 표시와 낸 돈을 지웠어요', 'Booking and payment removed') : T('예약 표시를 지웠어요', 'No longer marked as booked'), { action: T('되돌리기', 'Undo'), run: c.back });
   };
+}
+/** Takes away the mark, the details and the payment of a booking. `back` restores all three. */
+function cancel(refs) {
+  const id = receiptOf(S.trip, refs)?.id || receiptId(refs), keys = ['receipt:' + id, 'expense:' + id], was = keys.map(k => S.cur.records.get(k)?.v), again = mark(refs, false);
+  keys.forEach((k, i) => { if (was[i]) M.write(k, null); });
+  return { paid: !!was[1], back: () => { again(); keys.forEach((k, i) => { if (was[i]) M.write(k, was[i]); }); } };
+}
+
+// ---------- choosing where to sleep ----------
+const stayOf = id => part('stay:' + id);
+/** Compare, vote and choose. The list follows what friends do while it is open. */
+function choose(id) {
+  if (!stayOf(id)) return;
+  const d = sheet(html`<h2>${T('어디서 잘까요?', 'Where to sleep?')}</h2><div id="list" class="choose"></div>`);
+  live(d, () => { const s = stayOf(id); return s?.options ? chooser(s, costNote) : T('이 숙소는 계획에서 빠졌어요.', 'This stay is no longer in the plan.'); });
+  d.addEventListener('click', e => {
+    const b = e.target.closest('[data-pick],[data-tobook],[data-editbed]'); if (!b) return;
+    if (b.dataset.pick) pick(id, b.dataset.pick);
+    else if (b.dataset.editbed) candidate(id, b.dataset.editbed);
+    else { d.close(); d.remove(); $$('dialog[open]').forEach(x => { x.close(); x.remove(); }); stays(id); }
+  });
+}
+function pick(id, bedId) {
+  const s = stayOf(id), to = s?.options?.find(o => o.id === bedId), refs = ['stay:' + id]; if (!to || !canEdit() || s.pick === bedId) return;
+  const old = { pick: s.pick, name: s.name, planned: s.planned }, before = estimate(S.trip, V.people()).total;
+  const change = undo => {
+    // The first choice is remembered as the one the days were planned around, until someone says the times are right.
+    const from = s.planned || s.pick; M.patch(refs[0], { pick: to.id, name: to.name, planned: from === to.id ? undefined : from });
+    const more = estimate(S.trip, V.people()).total - before, known = s.cost && to.cost && Math.abs(more) >= 1;
+    toast(T(`‘${to.name}’${ro(to.name)} 정했어요${known ? `. 1인 ${signed(more)}` : ''}`, `Now “${to.name}”${known ? `, ${signed(more)} each` : ''}`), { action: T('되돌리기', 'Undo'), run: () => {
+      if (stayOf(id)?.pick !== to.id) return toast(T('그 사이 다른 숙소로 바뀌어서 그대로 뒀어요', 'Someone has chosen another place since, so nothing was undone'));
+      M.patch(refs[0], old); undo?.();
+    } });
+  };
+  if (!receiptOf(S.trip, refs) && stateOf(S.trip, s) === 'open') return change();
+  const r = receiptOf(S.trip, refs), name = r ? receiptName(S.trip, r) : s.name;
+  // Going back to the very place that is booked needs no question.
+  if (r && name === to.name) return change();
+  const d = sheet(html`<h2>${T(`‘${name}’ 예약을 취소했나요?`, `Did you cancel “${name}”?`)}</h2><p>${T('이미 예약한 숙소예요. 예약 사이트에서 먼저 취소하고, 취소 수수료가 있는지도 확인하세요. 바꾸면 여기 적어 둔 예약번호와 낸 돈은 지워져요.', 'It is marked as booked. Cancel it on the booking site first and check for a fee. Switching removes the code and the payment kept here.')}</p>
+    <button class="btn main big" data-yes>${T('취소했어요, 바꿀게요', 'Cancelled, switch now')}</button><button class="btn quiet" data-close>${T('그대로 둘게요', 'Keep it')}</button>`);
+  $('[data-yes]', d).onclick = () => { const c = cancel(refs); d.shut(); change(c.back); };
+}
+/** A place someone found themselves, or a correction to a candidate. Works on a stay that had no candidates before, too. */
+function candidate(id, bedId) {
+  const s = stayOf(id), o = bedId && s?.options?.find(x => x.id === bedId); if (!s || !canEdit()) return;
+  const group = o?.cost?.for === 'group';
+  const d = sheet(html`<h2>${o ? T('후보 고치기', 'Edit this place') : T('다른 후보 넣기', 'Add another place')}</h2>${o ? '' : html`<p>${T('마음에 드는 숙소를 찾았다면 넣어 주세요. 같이 비교하고 투표할 수 있어요.', 'Found one you like? Add it, and everyone can compare and vote.')}</p>`}<form class="form">
+    <label>${T('이름', 'Name')}<input name="name" value="${o?.name || ''}" required maxlength="120"></label>
+    <label>${T('링크', 'Link')}<input name="link" type="url" value="${o?.link || ''}" placeholder="https://"></label>
+    <div class="two"><label>${group ? T('전체 숙박, 모두 합쳐', 'Whole stay, everyone') : T('전체 숙박, 1인 가격', 'Whole stay, each')}<input name="amount" inputmode="decimal" value="${o?.cost?.amount ?? ''}"></label><label>${T('통화', 'Currency')}<select name="currency">${CURS().map(c => html`<option ${c === (o?.cost?.currency || S.trip.currency) ? html`selected` : ''}>${c}</option>`)}</select></label></div>
+    <label>${T('한 줄 소개', 'In one line')}<textarea name="why" rows="2" maxlength="300" placeholder="${T('온천이 있고 역에서 가까워요', 'Has a bath, close to the station')}">${o?.why || ''}</textarea></label>
+    <p class="bad" hidden></p><button class="btn main big">${T('저장', 'Save')}</button>${o && o.id !== s.pick ? html`<button type="button" class="btn quiet" data-del>${icon('trash')}${T('후보에서 빼기', 'Remove from the list')}</button>` : ''}</form>`);
+  $('form', d).onsubmit = e => {
+    e.preventDefault();
+    const f = e.target, v = k => f[k].value.trim(), amount = v('amount').replace(/,/g, ''), bad = m => { $('.bad', d).textContent = m; $('.bad', d).hidden = false; }, live_ = stayOf(id);
+    if (!v('name')) return bad(T('이름을 적어 주세요', 'Enter a name'));
+    if (amount && !(+amount >= 0)) return bad(T('가격은 숫자로 적어 주세요', 'The price must be a number'));
+    if (v('link') && !safeUrl(v('link'))) return bad(T('링크는 http로 시작해야 해요', 'Links start with http'));
+    if (!live_) return d.shut();
+    if ((live_.options || [live_]).some(x => x.name === v('name') && x.id !== o?.id)) return bad(T('같은 이름의 후보가 이미 있어요', 'There is already a place with this name'));
+    const part_ = { name: v('name'), link: v('link') || undefined, why: v('why') || undefined };
+    // A price someone types is an estimate; an untouched one keeps its evidence.
+    if (String(o?.cost?.amount ?? '') === amount && (!amount || o.cost.currency === f.currency.value)) part_.cost = o?.cost;
+    else part_.cost = amount ? { amount: +amount, currency: f.currency.value, basis: 'estimate', ...(group ? { for: 'group' } : {}) } : undefined;
+    if (o) {
+      // A place someone typed in is only known by its name, so the map link follows a corrected name.
+      if (o.place && o.place.lat == null && o.place.name === o.name) part_.place = { ...o.place, name: part_.name };
+      M.patch('bed:' + o.id, part_, o); if (live_.pick === o.id && o.name !== part_.name) M.patch('stay:' + id, { name: part_.name });
+    } else {
+      const list = [], n = live_.options?.length || 1;
+      if (!live_.options) {
+        // Its first candidate is the place it already has. The id is the same on every device, so two people doing this at once agree.
+        const first = `${id}-1`, own = Object.fromEntries(BED.filter(k => live_[k] !== undefined).map(k => [k, live_[k]])), gone = Object.fromEntries(BED.filter(k => k !== 'name').map(k => [k, undefined]));
+        list.push(['bed:' + first, { ...own, stay: id, n: 0 }], ['stay:' + id, { ...gone, pick: first, booked: live_.booked && live_.booked === bookedKey(live_) ? bookedKey({ ...live_, pick: first }) : live_.booked }]);
+      }
+      list.push(['bed:' + M.newId(), JSON.parse(JSON.stringify({ ...part_, place: { name: part_.name }, stay: id, n }))]);
+      M.patchAll(list);
+    }
+    d.shut(); toast(o ? T('저장했어요', 'Saved') : T('후보에 넣었어요', 'Added to the list'));
+    if (!o && !$$('dialog[open]').some(x => $('.choose', x))) choose(id);
+  };
+  if ($('[data-del]', d)) $('[data-del]', d).onclick = () => {
+    if (stayOf(id)?.pick === o.id) return toast(T('방금 이 숙소로 정해졌어요. 다른 곳을 먼저 골라 주세요.', 'This was just chosen. Choose another place first.'));
+    const was = S.cur.records.get('bed:' + o.id)?.v; M.write('bed:' + o.id, null); d.shut(); toast(T(`‘${o.name}’ 뺐어요`, `Removed “${o.name}”`), { action: T('되돌리기', 'Undo'), run: () => M.write('bed:' + o.id, was) });
+  };
+}
+/** Hands the change of place to the AI, already put into words. */
+function refit(id) {
+  const s = stayOf(id); if (!s) return;
+  $$('dialog[open]').forEach(d => { d.close(); d.remove(); });
+  askAi(T(`${fmtRange(s.checkin, s.checkout)} 숙소를 ‘${s.name}’${ro(s.name)} 바꿨어. ${s.place?.lat == null ? '이 숙소의 위치를 찾아 넣고, ' : ''}이 숙소에 맞게 아침 첫 이동, 돌아오는 길, 체크인과 체크아웃 날의 이동과 시각을 고쳐 줘.`, `We now stay at “${s.name}” (${fmtRange(s.checkin, s.checkout)}). ${s.place?.lat == null ? 'Find its location and add it. ' : ''}Adjust the first trip of each day, the way back, and the travel on check-in and check-out days to this place.`));
 }
 function showReceipt(id) {
   const find = () => S.trip.receipts.find(x => x.id === id), r = find(); if (!r) return;
@@ -589,26 +683,26 @@ function where(ref) {
 function changePart(ref) {
   const x = part(ref), bed = ref.startsWith('stay:'); if (!x) return;
   const d = sheet(html`<h2>${bed ? T('숙소 고치기', 'Edit stay') : T('항공편 고치기', 'Edit flight')}</h2><form class="form">
-    ${bed ? html`<label>${T('이름', 'Name')}<input name="name" value="${x.name}" required maxlength="120"></label><div class="two"><label>${T('체크인', 'Check-in')}<input type="date" name="checkin" value="${x.checkin}" required></label><label>${T('체크아웃', 'Check-out')}<input type="date" name="checkout" value="${x.checkout}" required></label></div>`
+    ${bed ? html`${x.options ? '' : html`<label>${T('이름', 'Name')}<input name="name" value="${x.name}" required maxlength="120"></label>`}<div class="two"><label>${T('체크인', 'Check-in')}<input type="date" name="checkin" value="${x.checkin}" required></label><label>${T('체크아웃', 'Check-out')}<input type="date" name="checkout" value="${x.checkout}" required></label></div>`
     : html`<div class="two"><label>${T('출발 공항', 'From')}<input name="from" value="${x.from}" required maxlength="60"></label><label>${T('도착 공항', 'To')}<input name="to" value="${x.to}" required maxlength="60"></label></div><p>${T('ICN처럼 공항 코드로 적으면 검색이 정확해요.', 'Airport codes such as ICN search best.')}</p><div class="two"><label>${T('날짜', 'Date')}<input type="date" name="date" value="${x.date || ''}"></label><label>${T('시각', 'Time')}<input type="time" name="time" value="${x.time || ''}"></label></div>`}
-    <label>${T('링크', 'Link')}<input name="link" type="url" value="${x.link || ''}"></label><p class="bad" hidden></p><button class="btn main big">${T('저장', 'Save')}</button></form>`);
+    ${x.options ? html`<p>${T('이름, 링크, 가격은 숙소 후보에서 고쳐요. 날짜를 바꾸면 가격도 달라질 수 있어요.', 'Name, link and price are edited in the list of places. New dates may change the price.')}</p>` : html`<label>${T('링크', 'Link')}<input name="link" type="url" value="${x.link || ''}"></label>`}<p class="bad" hidden></p><button class="btn main big">${T('저장', 'Save')}</button></form>`);
   $('form', d).onsubmit = e => {
     e.preventDefault();
-    const f = e.target, v = Object.fromEntries((bed ? ['name', 'checkin', 'checkout', 'link'] : ['from', 'to', 'date', 'time', 'link']).map(k => [k, f[k].value.trim() || undefined])), bad = m => { $('.bad', d).textContent = m; $('.bad', d).hidden = false; };
+    const f = e.target, v = Object.fromEntries((bed ? (x.options ? ['checkin', 'checkout'] : ['name', 'checkin', 'checkout', 'link']) : ['from', 'to', 'date', 'time', 'link']).map(k => [k, f[k].value.trim() || undefined])), bad = m => { $('.bad', d).textContent = m; $('.bad', d).hidden = false; };
     if (v.link && !safeUrl(v.link)) return bad(T('링크는 http로 시작해야 해요', 'Links start with http'));
-    if (bed ? !v.name : !v.from || !v.to) return bad(T('빈칸을 채워 주세요', 'Fill in the empty box'));
+    if (bed ? !x.options && !v.name : !v.from || !v.to) return bad(T('빈칸을 채워 주세요', 'Fill in the empty box'));
     if (bed && v.checkout <= v.checkin) return bad(T('체크아웃은 체크인보다 뒤여야 해요', 'Check-out must be after check-in'));
     M.patch(ref, v, x); d.shut(); toast(T('저장했어요', 'Saved'));
   };
 }
-function askAi() {
-  const d = sheet(html`<h2>${T('무엇을 바꿀까요?', 'What should change?')}</h2><textarea class="paste" rows="3" placeholder="${T('셋째 날을 더 느긋하게. 저녁은 해산물로.', 'Make day three slower. Seafood for dinner.')}" aria-label="${T('바꿀 내용', 'Request')}"></textarea>
+function askAi(wish = '') {
+  const d = sheet(html`<h2>${T('무엇을 바꿀까요?', 'What should change?')}</h2><textarea class="paste" rows="3" placeholder="${T('셋째 날을 더 느긋하게. 저녁은 해산물로.', 'Make day three slower. Seafood for dinner.')}" aria-label="${T('바꿀 내용', 'Request')}">${wish}</textarea>
     <button class="btn main big" data-copy>${icon('copy')}${T('지금 계획과 함께 복사', 'Copy with the current plan')}</button><p>${T('쓰던 AI에게 붙여 넣고, 답이 오면 복사해서 돌아와 아래를 누르세요. 바뀐 곳만 적용돼요.', 'Paste it into your AI. When it answers, copy that, come back and press below. Only what changed is applied.')}</p><button class="btn big" data-paste>${icon('paste')}${T('복사한 답으로 바꾸기', 'Apply what I copied')}</button>`);
   $('[data-copy]', d).onclick = () => { copy([T('이 여행 계획을 바꿔 줘:', 'Change this trip plan:'), $('.paste', d).value.trim() || T('(원하는 것을 적어 주세요)', '(say what you want)'), '', T(`안내: ${BASE}llms.txt 의 "Changing a plan". id는 그대로 두고, 전체 파일을 다시 줘.`, `Guide: "Changing a plan" in ${BASE}llms.txt. Keep every id and send back the whole file.`), '', '```json', JSON.stringify(M.planForAi()), '```'].join('\n')); d.clean(); };
   $('[data-paste]', d).onclick = () => { d.close(); d.remove(); fromClipboard(true); };
 }
 function history_() {
-  const KIND = { item: T('일정', 'Stop'), day: T('날', 'Day'), booking: T('예약', 'Booking'), pack: T('준비물', 'Packing'), member: T('일행', 'Person'), expense: T('쓴 돈', 'Spending'), receipt: T('예약 내역', 'Booking details'), journal: T('기록', 'Record'), meta: T('여행 정보', 'Trip'), stay: T('숙소', 'Stay'), flight: T('항공', 'Flight') };
+  const KIND = { item: T('일정', 'Stop'), day: T('날', 'Day'), booking: T('예약', 'Booking'), pack: T('준비물', 'Packing'), member: T('일행', 'Person'), expense: T('쓴 돈', 'Spending'), receipt: T('예약 내역', 'Booking details'), journal: T('기록', 'Record'), meta: T('여행 정보', 'Trip'), stay: T('숙소', 'Stay'), bed: T('숙소 후보', 'Place to stay'), flight: T('항공', 'Flight') };
   // Taking back the arrival of a day, a person or the trip itself would leave a hole, so those are not offered.
   const list = S.cur.log.filter(e => KIND[kindOf(e.k)] && (e.before || !['member', 'day', 'meta'].includes(kindOf(e.k)))).slice(0, 40);
   // Times moved in one go are one line here, and go back in one go.
@@ -691,15 +785,15 @@ function studio() {
 
 // ---------- taps ----------
 const ACTS = {
-  trips: () => { history.pushState({}, '', BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), find: b => stays(null, part('booking:' + b.dataset.v)), ai: askAi, history: history_, sources, settings, studio,
+  trips: () => { history.pushState({}, '', BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), find: b => stays(null, part('booking:' + b.dataset.v)), ai: () => askAi(), choose: b => choose(b.dataset.v), history: history_, sources, settings, studio,
   spend: () => spend(), additem: () => editItem(), paste: () => { keepDraft(); paste(); }, clip: () => fromClipboard(), again: () => { asked.set(null); keepDraft(); start(); }, record: b => record(+b.dataset.day), late: b => late(+b.dataset.day), swap: b => swap(b.dataset.id), keepplan: b => M.keepPlan(b.dataset.id), tick: b => tick(b.dataset.k),
-  like: b => { if (!canEdit()) return; const k = `vote:${b.dataset.id}~${S.cur.me}`; if (!S.cur.me) return (greeted = false, welcome()); const on = S.cur.records.get(k)?.v; M.write(k, on ? null : { v: 1 }); },
+  like: b => { if (!canEdit()) return; const k = `vote:${b.dataset.id}~${S.cur.me}`; if (!S.cur.me) return ($$('dialog[open]').forEach(d => { d.close(); d.remove(); }), greeted = false, welcome()); const on = S.cur.records.get(k)?.v; M.write(k, on ? null : { v: 1 }); },
   phase: b => { S.demoPhase = b.dataset.v; S.view = 'home'; S.day = null; morph(paint); }, lang: () => { keepDraft(); setLang(lang === 'ko' ? 'en' : 'ko'); location.reload(); },
   demo: () => { history.pushState({ view: 'home' }, '', '#demo'); route(); },
 };
 document.addEventListener('click', e => {
   if (e.target.closest('a')) return;
-  const b = e.target.closest('[data-act],[data-go],[data-item],[data-day],[data-journal],[data-expense],[data-stay],[data-open],[data-receipt],[data-keep],[data-step],[data-like],[data-pace]');
+  const b = e.target.closest('[data-act],[data-go],[data-item],[data-day],[data-journal],[data-expense],[data-stay],[data-open],[data-receipt],[data-keep],[data-newbed],[data-refit],[data-fits],[data-step],[data-like],[data-pace]');
   if (!b) return;
   const x = b.dataset;
   if (x.act) ACTS[x.act]?.(b);
@@ -712,6 +806,9 @@ document.addEventListener('click', e => {
   else if (x.open) openSaved(x.open);
   else if (x.receipt) showReceipt(x.receipt);
   else if (x.keep) keep(x.keep.split(' '));
+  else if (x.newbed) candidate(x.newbed);
+  else if (x.refit) refit(x.refit);
+  else if (x.fits) { M.patch('stay:' + x.fits, { planned: undefined }); toast(T('일정을 그대로 두었어요', 'Kept the days as they are')); }
   else if (x.step) step(b);
   else if (x.like) { const l = draft[x.like], v = b.textContent; b.setAttribute('aria-pressed', String(!l.includes(v))); l.includes(v) ? l.splice(l.indexOf(v), 1) : l.push(v); keepDraft(); }
   else if ('pace' in x) { draft.pace = b.textContent; $$('[data-pace]').forEach(y => y.setAttribute('aria-pressed', String(y === b))); keepDraft(); }

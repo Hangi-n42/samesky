@@ -63,6 +63,18 @@ function readObject(src, at) {
   }
   return null;
 }
+
+// ---- a stay with candidates ----
+/** What belongs to a place to sleep itself. The rest of a stay (its dates, whether it is booked) holds whichever candidate is chosen. */
+export const BED = ['name', 'place', 'note', 'link', 'cost', 'why', 'style'];
+export const STYLES = ['value', 'location', 'special'];
+/** The stay as it is with one candidate chosen. The candidate is the only source of name, place and price, so they never mix. */
+export function dress(stay, bed) {
+  const out = { ...stay };
+  for (const k of BED) if (bed[k] === undefined) delete out[k]; else out[k] = bed[k];
+  return out;
+}
+
 const unwrap = v => (Array.isArray(v.days) ? v : Object.values(v).find(x => isObj(x) && Array.isArray(x.days)) || v);
 
 /** Pull a trip out of whatever was pasted: raw JSON, a fenced block, a page, or a whole chat answer. */
@@ -174,6 +186,25 @@ export function normalize(input, { note = () => {}, taken = new Set(), adopt = (
     if (typeof o.cost.currency === 'string') o.cost.currency = o.cost.currency.trim().toUpperCase();
     date(o.cost, 'checked', path + '.cost'); link(o.cost, 'source', path + '.cost');
   };
+  /** Exactly one candidate is `chosen`, and the stay shows it. `planned` marks the one the days were timed around, if that is another. */
+  const candidates = (s, p) => {
+    delete s.pick; delete s.planned;
+    const list = s.options = (Array.isArray(s.options) ? s.options : []).map(o => (typeof o === 'string' ? { name: o } : o)).filter(isObj);
+    if (!list.length) { delete s.options; return; }
+    list.forEach((o, j) => {
+      const q = `${p}.options[${j}]`; place(o, q); cost(o, q); link(o, 'link', q);
+      o.style = String(o.style ?? '').toLowerCase().trim(); if (!STYLES.includes(o.style)) delete o.style;
+    });
+    let on = list.find(o => o.chosen === true) || list.find(o => o.name && o.name === s.name);
+    // Some write the chosen place on the stay and only the others as options.
+    if (!on && s.name) list.unshift(on = Object.fromEntries(BED.filter(k => s[k] !== undefined).map(k => [k, s[k]])));
+    on ||= list[0];
+    if (!s.name || s.name === on.name) for (const k of BED) if (on[k] === undefined && s[k] !== undefined) on[k] = s[k];
+    const was = list.find(o => o.planned === true && o !== on);
+    for (const o of list) { delete o.chosen; delete o.planned; }
+    on.chosen = true; if (was) was.planned = true;
+    Object.assign(s, dress(s, on)); for (const k of BED) if (on[k] === undefined) delete s[k];
+  };
 
   if (isObj(t.destination)) spot(t.destination, 'destination');
   if (isObj(t.dates)) for (const k of ['start', 'end']) t.dates[k] = asDate(t.dates[k]);
@@ -230,7 +261,7 @@ export function normalize(input, { note = () => {}, taken = new Set(), adopt = (
       place(it, q); cost(it, q); link(it, 'link', q);
     });
   });
-  t.stays.forEach((s, i) => { if (!isObj(s)) return; const p = `stays[${i}]`; s.checkin = asDate(s.checkin); s.checkout = asDate(s.checkout); place(s, p); cost(s, p); link(s, 'link', p); });
+  t.stays.forEach((s, i) => { if (!isObj(s)) return; const p = `stays[${i}]`; s.checkin = asDate(s.checkin); s.checkout = asDate(s.checkout); place(s, p); cost(s, p); link(s, 'link', p); candidates(s, p); });
   t.flights.forEach((f, i) => { if (!isObj(f)) return; const p = `flights[${i}]`; date(f, 'date', p); if (f.time !== undefined) f.time = String(asTime(f.time)); for (const k of ['from', 'to']) if (isObj(f[k])) f[k] = f[k].name || f[k].code; cost(f, p); link(f, 'link', p); });
   t.bookings.forEach((b, i) => { if (!isObj(b)) return; const p = `bookings[${i}]`; date(b, 'due', p); cost(b, p); link(b, 'link', p); });
   t.dateOptions.forEach(o => { if (!isObj(o)) return; o.start = asDate(o.start); o.end = asDate(o.end); o.score = num(o.score); if (!Number.isFinite(o.score)) delete o.score; cost(o, 'dateOptions'); });
@@ -245,7 +276,7 @@ export function normalize(input, { note = () => {}, taken = new Set(), adopt = (
   adopt(t);
   // Ids that were given come first, so a new entry can never take the id (and the votes) of an old one.
   const lists = [...[['stays', 's'], ['flights', 'f'], ['bookings', 'b'], ['dateOptions', 'o'], ['packing', 'k'], ['phrases', 'h'], ['sources', 'r'], ['members', 'm']].map(([k, p]) => [t[k], i => p + (i + 1)])];
-  const all = [[t.days, i => 'd' + (i + 1)], ...lists], items = t.days.filter(isObj).map(d => [d.items, j => `${d.id}-${j + 1}`]);
+  const all = [[t.days, i => 'd' + (i + 1)], ...lists], items = [...t.days.filter(isObj).map(d => [d.items, j => `${d.id}-${j + 1}`]), ...t.stays.filter(s => isObj(s) && s.options).map(s => [s.options, j => `${s.id}-${j + 1}`])];
   const used = new Set();
   for (const [list] of [...all, ...items]) for (const o of list) {
     if (!isObj(o)) continue;
@@ -258,6 +289,7 @@ export function normalize(input, { note = () => {}, taken = new Set(), adopt = (
     for (let n = 2; used.has(id) || taken.has(id); n++) id = `${base}-${n}`;
     used.add(id); o.id = id;
   });
+  for (const s of t.stays) if (isObj(s) && s.options) s.pick = s.options.find(o => o.chosen).id;
   return t;
 }
 
@@ -378,9 +410,22 @@ export function check(input) {
 
   t.stays.forEach((s, i) => {
     const p = `stays[${i}]`;
-    if (!s?.name) return err(p + '.name', 'Missing.');
+    if (!s?.name && !s?.options) return err(p + '.name', 'Missing.');
     if (!isDate(s.checkin) || !isDate(s.checkout) || s.checkin >= s.checkout) err(p, 'Needs checkin and a later checkout (YYYY-MM-DD).');
-    place(s.place, p + '.place'); cost(s.cost, p + '.cost'); link(s.link, p + '.link'); text(s.note, p + '.note');
+    if (!s.options) { place(s.place, p + '.place'); cost(s.cost, p + '.cost'); link(s.link, p + '.link'); text(s.note, p + '.note'); return; }
+    const names = new Set();
+    s.options.forEach((o, j) => {
+      const q = `${p}.options[${j}]`;
+      if (!o.name || typeof o.name !== 'string') return err(q + '.name', 'Missing.');
+      if (names.has(o.name)) warn(q + '.name', `"${o.name}" is listed twice.`);
+      names.add(o.name);
+      place(o.place, q + '.place'); cost(o.cost, q + '.cost'); link(o.link, q + '.link');
+      text(o.name, q + '.name', 120); text(o.why, q + '.why'); text(o.note, q + '.note');
+      // The group may choose another one, and then a stop or a to-do with this name in it is wrong.
+      const says = x => typeof x?.title === 'string' && o.name.length > 3 && x.title.includes(o.name);
+      t.days.forEach((d, a) => d?.items?.forEach((it, b) => { if (says(it)) warn(`days[${a}].items[${b}].title`, `Names "${o.name}", but the group may choose another place to stay.`); }));
+      t.bookings.forEach((b, a) => { if (says(b)) warn(`bookings[${a}].title`, `Names "${o.name}", but the group may choose another place to stay.`); });
+    });
   });
   if (datesOk && t.stays.length && !errors.some(e => e.path.startsWith('stays'))) {
     const bare = [];
@@ -419,14 +464,16 @@ export function check(input) {
   return { errors, warnings };
 }
 
-/** Everything per person in the home currency. Costs are per person unless "for": "group". */
+/** One cost per person in the home currency. Costs are per person unless "for": "group". null when there is no price or no rate. */
+export function perPerson(trip, c, people) {
+  const rate = c?.currency === trip.currency ? 1 : trip.rates?.[c?.currency];
+  return c?.amount >= 0 && rate > 0 ? c.amount * rate / (c.for === 'group' ? people : 1) : null;
+}
+
+/** Everything per person in the home currency. */
 export function estimate(trip, people = Math.max(1, trip.request?.people || trip.members?.length || 1)) {
   const out = { flights: 0, stays: 0, food: 0, activity: 0, transport: 0, other: 0 };
-  const home = c => {
-    if (!c || !(c.amount >= 0)) return 0;
-    const rate = c.currency === trip.currency ? 1 : trip.rates?.[c.currency] || 0;
-    return c.amount * rate / (c.for === 'group' ? people : 1);
-  };
+  const home = c => perPerson(trip, c, people) || 0;
   for (const f of trip.flights || []) out.flights += home(f.cost);
   for (const s of trip.stays || []) out.stays += home(s.cost);
   const bucket = { food: 'food', sight: 'activity', activity: 'activity', move: 'transport', stay: 'stays' };

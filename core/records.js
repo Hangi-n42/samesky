@@ -1,6 +1,7 @@
 // A trip is a bag of small records, each with its own clock. The newest version of a record wins,
 // and every device publishes only what it wrote itself, so two people editing at once never erase each other.
-import { normalize, FORMAT } from './format.js';
+import { normalize, dress, BED, FORMAT } from './format.js';
+import { bookedKey } from './booking.js';
 
 // record: { k: 'item:d1-1', v: {...} | null, t: clock in ms, by: device id, who: member id }
 const LISTS = { stays: 'stay', flights: 'flight', bookings: 'booking', dateOptions: 'option', packing: 'pack', phrases: 'phrase', sources: 'source', members: 'member' };
@@ -47,6 +48,14 @@ export function tripToValues(input) {
   for (const [list, kind] of Object.entries(LISTS)) {
     t[list].forEach(({ id, ...v }, i) => { out[`${kind}:${id}`] = { ...v, n: i }; });
   }
+  // Candidates are records of their own, so two people adding one at the same moment both keep theirs. The stay only says which one it is.
+  for (const { id, options, ...s } of t.stays) {
+    if (!options) continue;
+    const v = out['stay:' + id], was = options.find(o => o.planned);
+    for (const f of BED) if (f !== 'name') delete v[f];
+    delete v.options; if (was) v.planned = was.id;
+    options.forEach(({ id: oid, chosen, planned, ...o }, i) => { out['bed:' + oid] = { ...o, stay: id, n: i }; });
+  }
   out.meta = meta;
   if (budget) out.budget = budget;
   for (const { id, items, ...v } of days) {
@@ -76,12 +85,19 @@ export function fitTo(map, file) {
     match(t.days, trip.days, (a, b) => a.date === b.date);
     match(t.days.flatMap(d => d?.items || []), trip.days.flatMap(d => d.items), alike);
     for (const list of Object.keys(LISTS)) match(t[list], trip[list], alike);
+    match(t.stays, trip.stays, (a, b) => !!a.options && a.checkin === b.checkin && a.checkout === b.checkout);
+    for (const s of t.stays) if (s?.options) match(s.options, trip.stays.find(x => x.id === s.id)?.options || [], alike);
   } });
 }
 
 /** What an LLM was given: the values, and the clock each record had. Keep it until the answer comes back. */
 export function snapshot(map, file) {
   return { values: tripToValues(file), at: Object.fromEntries([...map].map(([k, r]) => [k, r.t])) };
+}
+
+/** A stay booked before it had candidates stays booked if the one chosen is that same place. */
+function keepBooked(k, have, to) {
+  if (kindOf(k) === 'stay' && have.booked && !have.pick && to.pick && have.name === to.name && have.booked === bookedKey(have)) to.booked = bookedKey({ ...to, checkin: have.checkin, checkout: have.checkout });
 }
 
 /** Only the fields the file changed since `was`, on top of what is there now. */
@@ -101,14 +117,14 @@ function onTop(now, was, next) {
  */
 export function diffTrip(map, trip, by, who, { base, asOf = trip.asOf } = {}) {
   const next = tripToValues(trip), t = clock(map), out = [];
-  const planKinds = new Set(['meta', 'day', 'item', ...Object.values(LISTS)]);
+  const planKinds = new Set(['meta', 'day', 'item', 'bed', ...Object.values(LISTS)]);
   const later = r => !base && asOf > 0 && r.t > asOf;
   if (base) {
     for (const [k, v] of Object.entries(next)) {
       const have = map.get(k), was = base.values[k];
       if (was && same(was, v)) continue;
       const to = have?.v && was ? onTop(have.v, was, v) : v;
-      if (have?.v && MARKS[kindOf(k)]) { const m = MARKS[kindOf(k)]; delete to[m]; if (have.v[m]) to[m] = have.v[m]; }
+      if (have?.v && MARKS[kindOf(k)]) { const m = MARKS[kindOf(k)]; delete to[m]; if (have.v[m]) to[m] = have.v[m]; keepBooked(k, have.v, to); }
       if (!have?.v || !same(have.v, to)) out.push({ k, v: to, t, by, who });
     }
   } else for (const [k, v] of Object.entries(next)) {
@@ -116,6 +132,7 @@ export function diffTrip(map, trip, by, who, { base, asOf = trip.asOf } = {}) {
     if (have && later(have)) continue;
     // Whether something is booked or packed is decided by people, not by a re-plan.
     const mark = MARKS[kindOf(k)], keep = have?.v && mark ? { ...v, [mark]: have.v[mark] } : v;
+    if (keep !== v) keepBooked(k, have.v, keep);
     // Things added on the site carry no position; gaining one in a round trip is not a change.
     if (have?.v && have.v.n === undefined) delete keep.n;
     if (!have?.v || !same(have.v, keep)) out.push({ k, v: keep, t, by, who });
@@ -148,6 +165,12 @@ export function toTrip(map) {
   const { id, _t, _who, ...meta } = g.meta?.[0] || {};
   const trip = { ...meta };
   for (const [list, kind] of Object.entries(LISTS)) trip[list] = (g[kind] || []).sort(byOrder);
+  const beds = (g.bed || []).sort(byOrder);
+  trip.stays = trip.stays.map(s => {
+    const options = beds.filter(b => b.stay === s.id); if (!options.length) return s;
+    const on = options.find(o => o.id === s.pick) || options.find(o => o.name === s.name) || options[0];
+    return { ...dress(s, on), pick: on.id, options };
+  });
   trip.days = (g.day || []).sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const days = new Map(trip.days.map(d => [d.id, d]));
   for (const d of trip.days) d.items = [];
@@ -172,6 +195,13 @@ export function toFile(trip, { withPrivate = false } = {}) {
   const { days, budget } = trip, out = { format: FORMAT };
   for (const k of META) if (trip[k] !== undefined) out[k] = trip[k];
   for (const list of Object.keys(LISTS)) { out[list] = trip[list].map(strip); if (!out[list].length) delete out[list]; }
+  // The chosen candidate says it all; writing it on the stay as well would only give an LLM two places to change.
+  out.stays = out.stays?.map((s, i) => {
+    const { pick, planned, options, ...v } = s; if (!options) return v;
+    for (const f of BED) delete v[f];
+    return { ...v, options: options.map(o => { const { stay, ...b } = strip(o); return { ...b, ...(o.id === pick ? { chosen: true } : o.id === planned ? { planned: true } : {}) }; }) };
+  });
+  if (!out.stays) delete out.stays;
   out.days = days.map(({ items, ...d }) => ({ ...strip(d), items: items.map(strip) }));
   if (withPrivate && budget) { const { id, ...b } = strip(budget); out.budget = b; }
   return out;

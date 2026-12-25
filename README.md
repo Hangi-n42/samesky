@@ -8,6 +8,7 @@
 
 1. **Hand it to your AI.** Say where, roughly when (a week to six months) and what you like. Claude, ChatGPT or any other assistant reads [the guide](llms.txt), compares dates by price, weather and crowds, and plans the days.
 2. **Open it and plan together.** Your AI hands you a button or a link. Press it and the trip has its own page. (An AI that can only write text? Copy its answer and press one button on the site.) Send the link. Friends type a name and start editing: stops, votes, bookings, spending.
+   For places to stay your AI finds up to three different candidates. Compare price and distance, vote, add your own; the budget and booking buttons follow the one you choose.
    Booked something? Keep the code and what you paid right there. The code comes up on the day you need it, and the payment is part of the settling up.
    On the road, a late start moves the rest of the day in one go, and when rain is likely your plan B comes forward.
    Flights and stays open booking sites with your dates and head count filled in. Come back and one tap marks it booked.

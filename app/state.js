@@ -154,6 +154,11 @@ export const fit = file => fitTo(S.cur.records, file);
 /** The plan to paste into an AI. What it was given is remembered, so that friends' edits made meanwhile are not undone by the answer. */
 export function planForAi() { const f = planFile(); S.cur.base = snapshot(S.cur.records, f); store(); return f; }
 export function undo(entry) { write(entry.k, entry.before); }
+/** Takes back times that were moved together. Only the times: other edits to those stops stay, and so does a stop whose time changed again. */
+export function undoTogether(list) {
+  const pick = v => ({ time: v.time, end: v.end, day: v.day, n: v.n }), now = e => S.cur.records.get(e.k)?.v;
+  patchAll(list.filter(e => now(e) && JSON.stringify(pick(now(e))) === JSON.stringify(pick(e.after))).map(e => [e.k, pick(e.before)]));
+}
 export function join(id, name) {
   if (!id) id = add('member', { name });
   S.cur.me = id; store(); emit('edit');

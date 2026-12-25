@@ -7,6 +7,7 @@ import { deck, draw, toBlob, zip, SIZES, STYLES } from './cards.js';
 import { demoData } from './demo.js';
 import { check, extractTrip, normalize, estimate, ITEM_TYPES, addDays } from '../core/format.js';
 import { keysFromHash, linkHash, unpackLink } from '../core/crypto.js';
+import { shiftDay, changesOf } from '../core/shift.js';
 import { kindOf } from '../core/records.js';
 import { RELAYS } from '../core/sync.js';
 import { tickets, bookedKey, stateOf, coveredBy, coveringOf, partsOf, finished, refOf, partOf } from '../core/booking.js';
@@ -272,7 +273,7 @@ function detail(id, from) {
   const { it, d: day } = findItem(id); if (!it) return;
   const stop = bookedStops(S.trip).get(id), code = stop ? V.codeChip(stop.refs, stop.booked) : '';
   const p = it.place, d = sheet(html`<p class="sub">${fmtDate(day.date)} · ${it.time || T('시간 자유', 'Any time')}${it.end ? `–${it.end}` : ''}</p><h2 class="xl">${it.title}</h2>${it.note ? html`<p class="lead">${it.note}</p>` : ''}
-    ${p?.name ? html`<div class="placebox">${icon('map')}<span><strong>${p.name}</strong>${it.move ? html`<small>${V.MOVES[it.move.mode]}${it.move.minutes ? ` ${V.mins(it.move.minutes)}` : ''}</small>` : ''}</span></div><div class="duo"><a class="btn" href="${V.mapUrl(p)}" target="_blank" rel="noopener noreferrer">${icon('map')}${T('지도', 'Map')}</a><a class="btn main" href="${V.wayUrl(p)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a></div>` : ''}
+    ${p?.name ? html`<div class="placebox">${icon('map')}<span><strong>${p.name}</strong>${it.move ? html`<small>${V.MOVES[it.move.mode]}${it.move.minutes ? ` ${V.mins(it.move.minutes)}` : ''}</small>` : ''}${it.closes ? html`<small>${T(`${it.closes}에 문을 닫아요`, `Shuts at ${it.closes}`)}</small>` : ''}</span></div><div class="duo"><a class="btn" href="${V.mapUrl(p)}" target="_blank" rel="noopener noreferrer">${icon('map')}${T('지도', 'Map')}</a><a class="btn main" href="${V.wayUrl(p)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a></div>` : ''}
     ${code ? html`<div class="chips">${code}</div>` : ''}
     ${it.cost ? html`<div class="fact"><b>${V.costText(it.cost)}</b><span>${it.cost.for === 'group' ? T('일행 전체', 'for the group') : T('한 사람', 'per person')} · ${costNote(it.cost)}</span></div>` : ''}
     ${it.alt ? html`<div class="planb"><small>${icon('shuffle')}${T('플랜 B', 'Plan B')}</small><strong>${it.alt.title}</strong>${it.alt.note ? html`<p>${it.alt.note}</p>` : ''}</div>` : ''}
@@ -290,7 +291,7 @@ function editItem(it, day) {
     <div class="chips" role="radiogroup" aria-label="${T('종류', 'Type')}">${ITEM_TYPES.map(k => html`<label class="chip"><input type="radio" name="type" value="${k}" ${v.type === k ? html`checked` : ''}>${icon(V.TYPES[k][0])}${V.TYPES[k][1]}</label>`)}</div>
     <label>${T('날짜', 'Day')}<select name="day">${S.trip.days.map((x, i) => html`<option value="${x.id}" ${x.id === dayId ? html`selected` : ''}>${T(`${i + 1}일째`, `Day ${i + 1}`)} · ${fmtDate(x.date)}</option>`)}</select></label>
     <div class="two"><label>${T('시작', 'From')}<input type="time" name="time" value="${v.time || ''}"></label><label>${T('끝', 'To')}<input type="time" name="end" value="${v.end || ''}"></label></div>
-    <label>${T('장소', 'Place')}<input name="place" value="${v.place?.name || ''}" maxlength="200"></label>
+    <div class="two"><label>${T('장소', 'Place')}<input name="place" value="${v.place?.name || ''}" maxlength="200"></label><label>${T('문 닫는 시각', 'Shuts at')}<input type="time" name="closes" value="${v.closes || ''}"></label></div>
     <div class="two"><label>${T('1인 비용', 'Cost each')}<input name="amount" inputmode="decimal" value="${v.cost?.for === 'group' ? '' : v.cost?.amount ?? ''}" placeholder="${v.cost?.for === 'group' ? V.costText(v.cost) : ''}"></label><label>${T('통화', 'Currency')}<select name="currency">${CURS().map(c => html`<option ${c === (v.cost?.currency || CURS().at(-1)) ? html`selected` : ''}>${c}</option>`)}</select></label></div>
     <label>${T('메모', 'Note')}<textarea name="note" rows="3" maxlength="2000">${v.note || ''}</textarea></label>
     <label>${T('플랜 B', 'Plan B')}<input name="alt" value="${v.alt?.title || ''}" maxlength="120"></label>
@@ -302,7 +303,7 @@ function editItem(it, day) {
     if (amount && !(+amount >= 0)) return bad(T('비용은 숫자로 적어 주세요', 'Cost must be a number'));
     if (f.link.value && !safeUrl(f.link.value)) return bad(T('링크는 http로 시작해야 해요', 'Links start with http'));
     const same = f.place.value.trim() === (v.place?.name || '');
-    const part = { title: f.title.value.trim(), type: f.type.value, day: f.day.value, time: f.time.value || undefined, end: f.end.value || undefined, note: f.note.value.trim(), link: f.link.value.trim(),
+    const part = { title: f.title.value.trim(), type: f.type.value, day: f.day.value, time: f.time.value || undefined, end: f.end.value || undefined, closes: f.closes.value || undefined, note: f.note.value.trim(), link: f.link.value.trim(),
       place: same ? v.place : f.place.value.trim() ? { name: f.place.value.trim() } : undefined, alt: f.alt.value.trim() ? { ...(v.alt?.title === f.alt.value.trim() ? v.alt : {}), title: f.alt.value.trim() } : undefined };
     // A price someone types is an estimate until its source is added again; an untouched one keeps its evidence.
     if (String(v.cost?.amount ?? '') === amount && v.cost?.currency === f.currency.value) part.cost = v.cost;
@@ -313,6 +314,56 @@ function editItem(it, day) {
     d.shut(); toast(T('저장했어요', 'Saved'));
   };
   if (!isNew) $('[data-del]', d).onclick = () => { const { id, _t, _who, ...old } = it; M.write('item:' + id, null); d.shut(); toast(T(`‘${it.title}’ 지웠어요`, `Deleted “${it.title}”`), { action: T('되돌리기', 'Undo'), run: () => M.write('item:' + id, old) }); };
+}
+
+/** Running late: choose from where and by how much, see every new time, then move the rest of the day at once. */
+function late(dayIndex) {
+  const dayId = S.trip.days[dayIndex]?.id, flip = new Set(); let by = 30, from = null, rows = [];
+  const today_ = () => { const n = now(), day = S.trip.days.find(x => x.id === dayId); return day && phase() === 'during' && day.date === n.date ? n.hour : null; };
+  const running = it => { const h = today_(); return h != null && !!it?.end && hourOf(it.time) <= h && V.until(it) > h; };
+  const work = () => {
+    const day = S.trip.days.find(x => x.id === dayId), timed = day?.items.filter(x => x.time) || [], h = today_();
+    if (!timed.some(x => x.id === from)) from = (h == null ? timed[0] : timed.find(running) || timed.find(x => hourOf(x.time) > h))?.id;
+    const booked = new Set([...bookedStops(S.trip)].filter(([, s]) => s.booked).map(([id]) => id));
+    rows = from ? shiftDay(day, { from, by, booked, flip, going: running(timed.find(x => x.id === from)), next: S.trip.days[S.trip.days.indexOf(day) + 1] }) : [];
+    return timed;
+  };
+  const WHY = { booked: T('예약한 시각 그대로', 'Booked, stays'), timetable: T('시각표대로', 'Runs to a timetable'), after: T('그대로', 'Stays'), chosen: T('그대로 두기로 함', 'You kept this'), going: T('지금 하는 중, 끝만 늦춰요', 'Under way, only the end moves') };
+  const problems = r => [
+    r.blocked && T('자정을 넘는데 다음 날 일정이 없어요. 그대로 두거나 덜 미뤄 주세요.', 'Past midnight, and there is no next day in the plan. Keep it or move less.'),
+    r.over && !r.blocked && T('자정을 넘어서 다음 날로 옮겨요', 'Past midnight: moves to the next day'),
+    r.late && T(`‘${r.late.after}’ 다음에 ${V.mins(r.late.minutes)} 모자라요`, `${V.mins(r.late.minutes)} short after “${r.late.after}”`),
+    r.closes === 'shut' && T(`${r.it.closes}에 문을 닫아서 들어갈 수 없어요`, `Shut by then (${r.it.closes})`),
+    r.closes === 'early' && T(`${r.it.closes}에 문을 닫아서 일찍 끝나요`, `Shuts at ${r.it.closes}, before you finish`)].filter(Boolean);
+  const span = (a, b) => `${a}${b ? `–${b}` : ''}`;
+  const body = () => {
+    const timed = work(); if (!timed.length || !from) return html`<p>${T('남은 일정이 없어요', 'Nothing left to move')}</p>`;
+    const other = S.cur.log.find(e => kindOf(e.k) === 'item' && e.who !== S.cur.me && Date.now() - e.t < 15 * 6e4 && e.before && e.after && e.before.time !== e.after.time && e.after.day === dayId), n = changesOf(rows).length;
+    return html`${other ? html`<p class="hot">${T(`${V.nameOf(other.who)} 님이 방금 이 날의 시각을 바꿨어요. 아래는 바뀐 뒤의 시각이에요.`, `${V.nameOf(other.who)} just changed times on this day. What you see is after that change.`)}</p>` : ''}
+      <label>${T('어디부터', 'From')}<select name="from">${timed.map(x => html`<option value="${x.id}" ${x.id === from ? html`selected` : ''}>${x.time} ${x.title}</option>`)}</select></label>
+      <div class="chips" role="group" aria-label="${T('얼마나', 'By how much')}">${[10, 20, 30, 45, 60, 90, 120, 180].map(m => html`<button type="button" class="chip" data-by="${m}" aria-pressed="${String(m === by)}">${V.mins(m)}</button>`)}</div>
+      <p>${T('시각이 정해진 일정과 그 뒤는 그대로 둬요. 누르면 바꿀 수 있어요.', 'Fixed times, and what comes after them, stay. Tap a stop to change that.')}</p>
+      <ol class="shift">${rows.map(r => html`<li class="${r.held ? 'held' : r.why || ''}"><button type="button" data-flip="${r.it.id}" aria-pressed="${String(r.held)}" ${r.why === 'going' ? 'disabled' : ''}><span class="new"><b>${r.time}</b>${r.end ? html`<small>${r.end}</small>` : ''}</span><span><strong>${r.it.title}</strong><small>${r.why ? WHY[r.why] : T(`원래 ${span(r.it.time, r.it.end)}`, `was ${span(r.it.time, r.it.end)}`)}</small>${problems(r).map(p => html`<small class="hot">${p}</small>`)}</span>${icon(r.held ? 'lock' : 'clock')}</button></li>`)}</ol>
+      <button type="button" class="btn main big" data-go-late ${!n || rows.some(r => r.blocked) ? 'disabled' : ''}>${n ? T(`${n}개 일정 옮기기`, `Move ${n} stop${n > 1 ? 's' : ''}`) : T('옮길 일정이 없어요', 'Nothing to move')}</button>`;
+  };
+  const d = sheet(html`<h2>${T('일정 미루기', 'Running late')}</h2><div id="list" class="form"></div>`);
+  live(d, body);
+  const again = () => { $('#list', d).innerHTML = body(); d.clean(); };
+  d.addEventListener('change', e => { if (e.target.name === 'from') { from = e.target.value; flip.clear(); again(); } });
+  d.addEventListener('click', e => {
+    const b = e.target.closest('[data-by],[data-flip],[data-go-late]'); if (!b) return;
+    if (b.dataset.by) { by = +b.dataset.by; again(); $(`[data-by="${by}"]`, d).focus(); }
+    else if (b.dataset.flip) { const id = b.dataset.flip; flip.has(id) ? flip.delete(id) : flip.add(id); again(); $(`[data-flip="${id}"]`, d)?.focus(); }
+    else {
+      const list = changesOf(rows); M.patchAll(list.map(c => ['item:' + c.id, c.part])); d.shut();
+      toast(T(`${list.length}개 일정을 ${V.mins(by)} 미뤘어요`, `Moved ${list.length} by ${V.mins(by)}`), { action: T('되돌리기', 'Undo'), ms: 10000, run: () => {
+        // A stop someone changed in the meantime is theirs; it stays as they left it.
+        const same = list.filter(c => { const v = S.cur.records.get('item:' + c.id)?.v; return v && v.time === c.part.time && v.end === c.part.end && (!c.part.day || v.day === c.part.day); });
+        M.patchAll(same.map(c => ['item:' + c.id, c.was]));
+        toast(same.length === list.length ? T('되돌렸어요', 'Undone') : T(`${same.length}개를 되돌렸어요. 그 사이 바뀐 ${list.length - same.length}개는 그대로 뒀어요.`, `${same.length} undone. ${list.length - same.length} changed since, so left alone.`));
+      } });
+    }
+  });
 }
 
 function record(dayIndex = 0, old) {
@@ -549,9 +600,12 @@ function history_() {
   const KIND = { item: T('일정', 'Stop'), day: T('날', 'Day'), booking: T('예약', 'Booking'), pack: T('준비물', 'Packing'), member: T('일행', 'Person'), expense: T('쓴 돈', 'Spending'), receipt: T('예약 내역', 'Booking details'), journal: T('기록', 'Record'), meta: T('여행 정보', 'Trip'), stay: T('숙소', 'Stay'), flight: T('항공', 'Flight') };
   // Taking back the arrival of a day, a person or the trip itself would leave a hole, so those are not offered.
   const list = S.cur.log.filter(e => KIND[kindOf(e.k)] && (e.before || !['member', 'day', 'meta'].includes(kindOf(e.k)))).slice(0, 40);
+  // Times moved in one go are one line here, and go back in one go.
+  const onlyTime = e => kindOf(e.k) === 'item' && e.before && e.after && Object.keys({ ...e.before, ...e.after }).every(f => ['time', 'end', 'day', 'n'].includes(f) || JSON.stringify(e.before[f]) === JSON.stringify(e.after[f]));
+  const rows = []; for (const e of list) { const last = rows.at(-1); if (last && onlyTime(e) && onlyTime(last[0]) && last[0].t === e.t && last[0].who === e.who) last.push(e); else rows.push([e]); }
   const verb = e => (!e.after ? T('지움', 'deleted') : !e.before ? T('추가', 'added') : T('고침', 'edited'));
-  const d = sheet(html`<h2>${T('바뀐 것과 되돌리기', 'Changes and undo')}</h2><p>${T('이 기기에서 본 최근 변경이에요.', 'Recent changes seen on this device.')}</p>${list.length ? html`<ul class="log">${list.map((e, i) => html`<li>${V.face(e.who, 'xs')}<span><strong>${(e.after || e.before)?.title || (e.after || e.before)?.text || (e.after || e.before)?.name || ((e.after || e.before)?.from ? `${(e.after || e.before).from} → ${(e.after || e.before).to}` : '')}</strong><small>${KIND[kindOf(e.k)]} ${verb(e)} · ${new Date(e.t).toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-GB', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small></span><button class="btn sm" data-undo="${i}">${T('되돌리기', 'Undo')}</button></li>`)}</ul>` : V.empty('undo', T('아직 바뀐 것이 없어요', 'Nothing has changed yet'))}`);
-  d.addEventListener('click', e => { const b = e.target.closest('[data-undo]'); if (!b) return; M.undo(list[+b.dataset.undo]); d.shut(); toast(T('되돌렸어요', 'Undone')); });
+  const d = sheet(html`<h2>${T('바뀐 것과 되돌리기', 'Changes and undo')}</h2><p>${T('이 기기에서 본 최근 변경이에요.', 'Recent changes seen on this device.')}</p>${list.length ? html`<ul class="log">${rows.map((g, i, _, e = g[0]) => html`<li>${V.face(e.who, 'xs')}<span><strong>${g.length > 1 ? T(`일정 ${g.length}개의 시각`, `Times of ${g.length} stops`) : (e.after || e.before)?.title || (e.after || e.before)?.text || (e.after || e.before)?.name || ((e.after || e.before)?.from ? `${(e.after || e.before).from} → ${(e.after || e.before).to}` : '')}</strong><small>${KIND[kindOf(e.k)]} ${verb(e)} · ${new Date(e.t).toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-GB', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small></span><button class="btn sm" data-undo="${i}">${T('되돌리기', 'Undo')}</button></li>`)}</ul>` : V.empty('undo', T('아직 바뀐 것이 없어요', 'Nothing has changed yet'))}`);
+  d.addEventListener('click', e => { const b = e.target.closest('[data-undo]'); if (!b) return; const g = rows[+b.dataset.undo]; g.length > 1 ? M.undoTogether(g) : M.undo(g[0]); d.shut(); toast(T('되돌렸어요', 'Undone')); });
 }
 const sources = () => sheet(html`<h2>${T('참고한 자료', 'Sources')}</h2><p>${T('가격과 영업시간은 바뀔 수 있어요. 예약 전에 다시 확인하세요.', 'Prices and hours change. Check again before you book.')}</p><ul class="says">${S.trip.sources.map(s => html`<li>${safeUrl(s.url) ? html`<a href="${s.url}" target="_blank" rel="noopener noreferrer"><strong>${s.title || s.url.split('/')[2]}</strong>${s.checked ? html`<small>${T(`${fmtDate(s.checked)} 확인`, `Checked ${fmtDate(s.checked)}`)}</small>` : ''}</a>` : s.title}</li>`)}</ul>`);
 function settings() {
@@ -627,7 +681,7 @@ function studio() {
 // ---------- taps ----------
 const ACTS = {
   trips: () => { history.pushState({}, '', BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), find: b => stays(null, part('booking:' + b.dataset.v)), ai: askAi, history: history_, sources, settings, studio,
-  spend: () => spend(), additem: () => editItem(), paste: () => { keepDraft(); paste(); }, clip: () => fromClipboard(), again: () => { asked.set(null); keepDraft(); start(); }, record: b => record(+b.dataset.day), tick: b => tick(b.dataset.k),
+  spend: () => spend(), additem: () => editItem(), paste: () => { keepDraft(); paste(); }, clip: () => fromClipboard(), again: () => { asked.set(null); keepDraft(); start(); }, record: b => record(+b.dataset.day), late: b => late(+b.dataset.day), tick: b => tick(b.dataset.k),
   like: b => { if (!canEdit()) return; const k = `vote:${b.dataset.id}~${S.cur.me}`; if (!S.cur.me) return (greeted = false, welcome()); const on = S.cur.records.get(k)?.v; M.write(k, on ? null : { v: 1 }); },
   phase: b => { S.demoPhase = b.dataset.v; S.view = 'home'; S.day = null; morph(paint); }, lang: () => { keepDraft(); setLang(lang === 'ko' ? 'en' : 'ko'); location.reload(); },
   demo: () => { history.pushState({ view: 'home' }, '', '#demo'); route(); },

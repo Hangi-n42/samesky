@@ -246,7 +246,7 @@ function route() {
     ${t.days.length > 14 ? html`<button class="more" data-go="days">${T(`${t.days.length}일 모두 보기`, `All ${t.days.length} days`)}</button>` : ''}</section>`;
 }
 /** When a stop ends, on a clock that runs past midnight. */
-const until = x => { const a = hourOf(x.time), b = hourOf(x.end || x.time); return b < a ? b + 24 : b; };
+export const until = x => { const a = hourOf(x.time), b = hourOf(x.end || x.time); return b < a ? b + 24 : b; };
 /** The entry for a date, or the last one before it: long trips may skip days. */
 export const dayAt = date => Math.max(0, S.trip.days.findLastIndex(d => d.date <= date));
 function during() {
@@ -263,7 +263,7 @@ function during() {
   ${needed(use, T('오늘 쓸 예약', 'Bookings for today'))}
   ${canEdit() ? html`<div class="duo"><button class="card tap" data-act="record" data-day="${i}">${icon('camera')}<strong>${T('사진 한 장, 한 줄', 'One photo, one line')}</strong></button>
     <button class="card tap" data-act="spend">${icon('wallet')}<strong>${T('쓴 돈 적기', 'Add spending')}</strong><small>${spent ? T(`오늘 1인 ${money(spent, t.currency, true)}`, `Today ${money(spent, t.currency, true)} each`) : ''}</small></button></div>` : ''}
-  <section class="card"><h2>${T('오늘 남은 일정', 'Rest of today')}</h2>${left.length ? html`<ol class="mini">${left.map(x => html`<li><button data-item="${x.id}"><time>${x.time || '·'}</time>${x.title}</button></li>`)}</ol>` : html`<p class="sub">${T('남은 일정이 없어요', 'Nothing left for today')}</p>`}<button class="more" data-day="${i}">${T('오늘 전체 보기', 'See the whole day')}</button></section>
+  <section class="card"><h2>${T('오늘 남은 일정', 'Rest of today')}</h2>${left.length ? html`<ol class="mini">${left.map(x => html`<li><button data-item="${x.id}"><time>${x.time || '·'}</time>${x.title}</button></li>`)}</ol>` : html`<p class="sub">${T('남은 일정이 없어요', 'Nothing left for today')}</p>`}${canEdit() && left.some(x => x.time) ? html`<button class="btn sm slip" data-act="late" data-day="${i}">${icon('clock')}${T('늦어졌어요, 일정 미루기', 'Running late? Move the rest')}</button>` : ''}<button class="more" data-day="${i}">${T('오늘 전체 보기', 'See the whole day')}</button></section>
   ${t.phrases.length ? html`<button class="card tap line" data-act="phrases">${icon('talk')}<strong>${T('보여 주는 한마디', 'Phrases to show')}</strong>${icon('next')}</button>` : ''}`;
 }
 function after() {
@@ -288,7 +288,7 @@ export function days() {
   <ol class="line">${d.items.map(it => itemCard(it, stops.get(it.id)))}</ol>
   ${!d.items.length ? empty('sight', T('비어 있는 날이에요. 그대로 두어도 좋아요.', 'An empty day. That can be a plan too.')) : ''}
   ${stay ? html`<button class="card tap line" data-stay="${stay.id}" data-hour="23">${swatch(23, 'stay')}<span><strong>${stay.name}</strong><small>${T('오늘 자는 곳', 'Sleeping here')}</small></span></button>` : ''}
-  ${canEdit() ? html`<div class="acts"><button class="btn" data-act="additem">${icon('plus')}${T('일정 추가', 'Add a stop')}</button><button class="btn" data-act="record" data-day="${S.day}">${icon('camera')}${T('기록 남기기', 'Add a record')}</button></div>` : ''}`;
+  ${canEdit() ? html`<div class="acts"><button class="btn" data-act="additem">${icon('plus')}${T('일정 추가', 'Add a stop')}</button><button class="btn" data-act="record" data-day="${S.day}">${icon('camera')}${T('기록 남기기', 'Add a record')}</button>${d.items.some(x => x.time) && phase() !== 'after' ? html`<button class="btn" data-act="late" data-day="${S.day}">${icon('clock')}${T('일정 미루기', 'Running late')}</button>` : ''}</div>` : ''}`;
 }
 function itemCard(it, stop) {
   const h = hourOf(it.time), v = S.trip.votes[it.id] || {}, likes = Object.keys(v).filter(k => v[k] > 0), mine = likes.includes(S.cur.me);

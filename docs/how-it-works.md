@@ -42,6 +42,10 @@ Left out because they did not fill in correctly when tried (December 2026): NOL 
 
 The code, a note and what was paid are kept in a `receipt` record for that booking (`core/receipts.js`). It is always private: it goes only into the document that needs the edit link, it is never part of a trip file or of what an AI gets, and older copies of the site hide it too because it carries the `private` mark. The money is an ordinary spending record with the same id as the receipt, so it exists once, whichever screen changes it. "Save as a file" does include all of this, because it is a full backup.
 
+## Running late
+
+`core/shift.js` works out a day that slips. Trains, flights, ferries, buses and stops with a finished booking keep their time, and so does everything after them, because once the train is caught the evening is as planned. A person can overrule any stop. The same arithmetic as the usual check (`shortBy` and `closing` in `core/format.js`) says what no longer fits, before anything is saved. New times are written as clock times, not as "30 minutes more", so two people pressing the button at once do not move the day twice.
+
 ## Files
 
 ```

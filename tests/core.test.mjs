@@ -308,3 +308,32 @@ test('booking details: one record per booking, found from the plan, never in the
   const less = toFile(t); delete less.stays; merge(map, diffTrip(map, less, 'a'));
   assert.equal(toTrip(map).stays.length, 0); assert.equal(toTrip(map).receipts.length, 3);
 });
+
+test('running late: what is fixed stays, trouble is named, midnight goes to the next day', async () => {
+  const { shiftDay, changesOf } = await import('../core/shift.js');
+  const it = (id, time, end, more) => ({ id, type: 'sight', title: id, time, end, day: 'd1', ...more });
+  const day = (...items) => ({ id: 'd1', date: '2027-05-10', items }), next = { id: 'd2', date: '2027-05-11', items: [] };
+  const see = rows => rows.map(r => `${r.it.id} ${r.time}${r.end ? '-' + r.end : ''}${r.held ? ' ' + r.why : ''}`);
+  const d = day(it('a', '09:00', '10:00'), it('b', '10:30', '11:30'), { id: 'note', type: 'rest', title: 'any time' }, it('c', '12:00'), it('train', '13:00', '15:00', { type: 'move', move: { mode: 'train', minutes: 120 } }), it('e', '16:00', '17:00'));
+  assert.deepEqual(see(shiftDay(d, { from: 'b', by: 30 })), ['b 11:00-12:00', 'c 12:30', 'train 13:00-15:00 timetable', 'e 16:00-17:00 after']);
+  assert.equal(changesOf(shiftDay(d, { from: 'b', by: 30 })).length, 2);
+  const far = shiftDay(d, { from: 'b', by: 90 });
+  assert.deepEqual(far.find(r => r.it.id === 'train').late, { minutes: 30, after: 'c' });
+  assert.deepEqual(see(shiftDay(d, { from: 'c', by: 30, booked: new Set(['c']), flip: new Set(['train']) })), ['c 12:00 booked', 'train 13:30-15:30', 'e 16:30-17:30'], 'a person can overrule');
+  assert.deepEqual(see(shiftDay(d, { from: 'b', by: 30, going: true })), ['b 10:30-12:00', 'c 12:30', 'train 13:00-15:00 timetable', 'e 16:00-17:00 after'], 'what has begun only ends later');
+  // A tight plan is not blamed on the delay, and travel counts.
+  assert.equal(shiftDay(day(it('a', '09:00', '10:00'), it('b', '10:05', '11:00', { move: { mode: 'walk', minutes: 20 } })), { from: 'a', by: 30 })[1].late, undefined);
+  const shuts = shiftDay(day(it('m', '15:00', '17:00', { closes: '18:00' }), it('n', '17:30', '18:30', { closes: '19:00' }), it('bar', '22:00', '23:30', { closes: '02:00' })), { from: 'm', by: 90 });
+  assert.deepEqual(shuts.map(r => r.closes), ['early', 'shut', undefined]);
+  const night = day(it('x', '22:30', '23:30'), it('y', '23:45', '00:30'));
+  assert.deepEqual(shiftDay(night, { from: 'x', by: 45, next }).map(r => [r.time, r.end, r.day]), [['23:15', '00:15', undefined], ['00:30', '01:15', 'd2']]);
+  assert.equal(shiftDay(night, { from: 'x', by: 45 })[1].blocked, true);
+  assert.equal(shiftDay(night, { from: 'x', by: 45, next: { ...next, date: '2027-05-13' } })[1].blocked, true, 'the next entry is not the next day');
+  const [c] = changesOf(shiftDay(night, { from: 'y', by: 30, next })); assert.deepEqual([c.part.day, c.was], ['d2', { time: '23:45', end: '00:30', day: 'd1', n: undefined }]);
+});
+test('closing times are checked, and a night out may end after midnight', () => {
+  const t = tiny(), it = t.days[0].items;
+  it[0].closes = '9:30'; assert.match(check(t).warnings.map(w => w.message).join(), /shuts at 09:30/);
+  it[0].closes = '08:00'; assert.ok(check(t).errors.some(e => e.soft && /shuts at 08:00/.test(e.message)));
+  delete it[0].closes; Object.assign(it[1], { time: '22:00', end: '01:00', closes: '02:00' }); assert.deepEqual(check(t).warnings, []);
+});

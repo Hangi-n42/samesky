@@ -17,6 +17,11 @@ export const daysBetween = (a, b) => Math.round((dateMs(b) - dateMs(a)) / DAY_MS
 export const minutes = t => +t.slice(0, 2) * 60 + +t.slice(3);
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 
+/** Minutes missing between the end of one stop and the start of the next, with the way there. Negative: time to spare. Both on one clock. */
+export const shortBy = (prevEnd, start, it) => prevEnd - start + (it.type === 'move' ? 0 : it.move?.minutes || 0);
+/** When a stop shuts, in minutes on the clock of its day; "01:00" for a bar means the night after. null when unknown. */
+export const closing = it => { if (!TIME.test(it.closes || '')) return null; const m = minutes(it.closes); return m <= 360 ? m + 1440 : m; };
+
 export function distanceKm(a, b) {
   const r = x => x * Math.PI / 180;
   const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2;
@@ -190,7 +195,7 @@ export function normalize(input, { note = () => {}, taken = new Set(), adopt = (
     d.items.forEach((it, j) => {
       if (!isObj(it)) return;
       const q = `${p}.items[${j}]`;
-      for (const k of ['time', 'end']) if (it[k] !== undefined) { it[k] = asTime(it[k]); if (!TIME.test(it[k])) drop(it, k, q, 'Must be HH:MM (24-hour). Left out.'); }
+      for (const k of ['time', 'end', 'closes']) if (it[k] !== undefined) { it[k] = asTime(it[k]); if (!TIME.test(it[k])) drop(it, k, q, 'Must be HH:MM (24-hour). Left out.'); }
       const kind = String(it.type ?? '').toLowerCase().trim(), known = ITEM_TYPES.includes(kind) ? kind : TYPE_WORDS[kind];
       if (!known) note(q + '.type', `Must be one of: ${ITEM_TYPES.join(', ')}. Shown as "activity".`);
       it.type = known || 'activity';
@@ -335,12 +340,14 @@ export function check(input) {
         }
       }
       if (!TIME.test(it.time || '')) return;
+      const shut = closing(it), late = it.end && minutes(it.end) <= 360 && minutes(it.time) >= 1080; // a night out may end after midnight
+      if (shut != null && minutes(it.time) >= shut) soft(q + '.time', `"${it.title}" shuts at ${it.closes}.`);
+      else if (shut != null && it.end && minutes(it.end) + (late ? 1440 : 0) > shut) warn(q + '.end', `"${it.title}" shuts at ${it.closes}, before this ends.`);
       if (prev) {
-        const gap = minutes(it.time) - minutes(prev.end || prev.time);
-        const travel = it.move?.minutes || 0;
+        const gap = minutes(it.time) - minutes(prev.end || prev.time), travel = it.move?.minutes || 0, short = shortBy(minutes(prev.end || prev.time), minutes(it.time), it);
         if (minutes(it.time) < minutes(prev.time)) soft(q + '.time', `Starts before "${prev.title}". Put items in time order.`);
         else if (gap < 0) warn(q + '.time', `Overlaps "${prev.title}" by ${-gap} min.`);
-        else if (gap < travel && it.type !== 'move') warn(q + '.time', `${gap} min after "${prev.title}", but getting there takes ${travel} min.`);
+        else if (short > 0) warn(q + '.time', `${gap} min after "${prev.title}", but getting there takes ${travel} min.`);
         if (prev.place?.lat != null && it.place?.lat != null && it.type !== 'move' && prev.type !== 'move') {
           const km = distanceKm(prev.place, it.place);
           if (km > 1.5 && !it.move) warn(q + '.move', `${km.toFixed(1)} km from "${prev.title}" with no "move" (how to get there).`);
@@ -349,7 +356,7 @@ export function check(input) {
           }
         }
       }
-      if (it.end && minutes(it.end) < minutes(it.time) && it.type !== 'move') warn(q + '.end', 'Ends before it starts.');
+      if (it.end && minutes(it.end) < minutes(it.time) && !late && it.type !== 'move') warn(q + '.end', 'Ends before it starts.');
       prev = it.end && minutes(it.end) < minutes(it.time) ? { ...it, end: '23:59' } : it;
     });
   });

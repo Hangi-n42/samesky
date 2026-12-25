@@ -39,7 +39,7 @@
       "type": "object", "required": ["type", "title"],
       "properties": {
         "id": { "$ref": "#/$defs/id" }, "type": { "enum": ["move", "food", "sight", "activity", "shop", "rest", "stay"] }, "title": { "type": "string", "maxLength": 120 },
-        "time": { "$ref": "#/$defs/time" }, "end": { "$ref": "#/$defs/time" }, "place": { "$ref": "#/$defs/place" }, "cost": { "$ref": "#/$defs/cost" }, "note": { "type": "string" }, "link": { "$ref": "#/$defs/link" },
+        "time": { "$ref": "#/$defs/time" }, "end": { "$ref": "#/$defs/time" }, "closes": { "$ref": "#/$defs/time" }, "place": { "$ref": "#/$defs/place" }, "cost": { "$ref": "#/$defs/cost" }, "note": { "type": "string" }, "link": { "$ref": "#/$defs/link" },
         "move": { "type": "object", "required": ["mode"], "properties": { "mode": { "enum": ["walk", "transit", "train", "bus", "car", "taxi", "flight", "ferry", "bike"] }, "minutes": { "type": "number", "minimum": 0 } } },
         "closed": { "type": "array", "items": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 6 }, { "$ref": "#/$defs/date" }] } },
         "alt": { "type": "object", "required": ["title"], "properties": { "title": { "type": "string" }, "note": { "type": "string" } } }

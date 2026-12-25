@@ -24,6 +24,7 @@ let landing = false;
 // ---------- drawing the page ----------
 function paint() {
   if (landing) return;
+  here = location.href;
   app.innerHTML = V[S.view === 'money' ? 'moneyView' : S.view]();
   dock.hidden = false;
   if (!dock.children.length) dock.innerHTML = html`<i class="blob"></i>${Object.entries(VIEWS).map(([k, [ic, l]]) => html`<button data-go="${k}">${icon(ic)}<span>${l}</span></button>`)}`;
@@ -67,8 +68,11 @@ function go(view, { day, push = true } = {}) {
   if (push) history.pushState({ view, day: S.day }, '');
   morph(change);
 }
+let here = location.href; // the address of what is on the screen
 addEventListener('popstate', e => {
-  $$('dialog[open]').forEach(d => { d.close(); d.remove(); });
+  // Back closes the sheet on top and leaves the page where it is, as people expect on a phone; half-written text is kept.
+  const top = $$('dialog[open]').at(-1);
+  if (top) { history.pushState({ view: S.view, day: S.day }, '', here); return void top.dispatchEvent(new Event('cancel', { cancelable: true })); }
   if (!S.trip || landing) return;
   morph(() => { S.view = e.state?.view || 'home'; if (e.state?.day != null) S.day = e.state.day; paint(); });
 });
@@ -146,6 +150,7 @@ async function start() {
   <button class="card demo tap" data-act="demo"><img src="examples/scenes/bridge.svg" alt="" width="1080" height="1350"><span><small>${T('가입 없이 둘러보기', 'Look around, no sign-up')}</small><strong>${T('리스본에서 포르투까지, 예시 여행', 'Lisbon to Porto, an example trip')}</strong></span></button>
   <section class="how card"><h2>${T('이렇게 이어져요', 'How it goes')}</h2><ol><li><b>${T('맡기기', 'Hand over')}</b>${T('클로드든 ChatGPT든 쓰던 AI가 이 사이트의 안내를 읽고 날짜, 가격, 일정을 조사해요.', 'Claude, ChatGPT or whichever AI you use reads this site’s guide and works out dates, prices and days.')}</li><li><b>${T('열기', 'Open')}</b>${T('AI가 준 버튼이나 링크를 누르면 일정, 지도, 예산이 담긴 우리 여행 페이지가 생겨요.', 'Press the button or link your AI gives you and your trip gets its own page, with days, maps and budget.')}</li><li><b>${T('같이 고치기', 'Edit together')}</b>${T('링크를 보내면 일행은 이름만 적고 바로 고쳐요. 가입도 키도 없어요.', 'Send a link. Friends type a name and start editing. No accounts, no keys.')}</li><li><b>${T('남기기', 'Keep')}</b>${T('여행 중 남긴 사진과 한 줄이 SNS에 올릴 카드가 돼요.', 'Photos and one-liners from the road become cards you can post.')}</li></ol></section>
   <footer class="foot"><p><a href="llms.txt">${T('AI를 위한 안내', 'Guide for AI assistants')}</a> · <a href="https://github.com/Hangi-n42/samesky" rel="noopener">GitHub</a></p><p>${T('일정은 암호화되어 저장되고, 링크를 가진 사람만 볼 수 있어요.', 'Trips are encrypted. Only people with the link can read them.')}</p></footer>`;
+  here = location.href;
   const n = new Date(); const h = n.getHours() + n.getMinutes() / 60; setSky(h, true, h >= 5.5 && h < 20.6 ? 13.6 : 1.4);
   scrollTo(0, 0);
 }
@@ -278,7 +283,7 @@ function share(fresh) {
     <div class="sharebox"><strong>${T('구경만 할 사람에게', 'For anyone else')}</strong><p>${T('일정과 기록만 보여요. 쓴 돈과 비공개 기록은 안 보여요.', 'Plan and records only. No spending, no private records.')}</p><button class="btn big" data-v>${icon('eye')}${T('보기만 하는 링크 보내기', 'Send the view link')}</button></div>
     <h3>${T('일행', 'People')}</h3><ul class="members">${t.members.map(m => html`<li>${V.face(m.id)}<span>${m.name}${m.id === S.cur.me ? T(' (나)', ' (you)') : ''}</span></li>`)}</ul>
     ${canEdit() ? html`<form class="inline"><input name="name" maxlength="20" placeholder="${T('이름 추가', 'Add a name')}" aria-label="${T('이름', 'Name')}"><button class="btn">${T('추가', 'Add')}</button></form>
-    <details><summary>${T('링크가 새어 나갔다면', 'If a link got out')}</summary><p>${T('새 링크를 만들면 예전 링크에는 더 이상 새 내용이 가지 않아요. 이미 본 내용까지 지울 수는 없고, 일행에게 새 링크를 다시 보내야 해요.', 'A new link stops the old one from getting anything new. It cannot erase what was already seen, and you will need to send the new link to everyone.')}</p><button class="btn" data-rotate>${T('새 링크로 바꾸기', 'Replace the links')}</button></details>` : ''}`);
+    <details><summary>${T('링크가 새어 나갔다면', 'If a link got out')}</summary><p>${T('새 링크를 만들면 예전 링크에는 더 이상 새 내용이 가지 않아요. 이미 본 내용까지 지울 수는 없고, 일행에게 새 링크를 다시 보내야 해요.', 'A new link stops the old one from getting anything new. It cannot erase what was already seen, and you will need to send the new link to everyone.')}</p><button class="btn" data-rotate>${T('새 링크로 바꾸기', 'Replace the links')}</button></details>` : ''}`, { onclose: () => { if (fresh === true) welcome(); } });
   const title = t.title;
   if ($('[data-e]', d)) $('[data-e]', d).onclick = () => shareText({ title, text: T(`${title}, 같이 짜자. 열고 이름만 적으면 돼.`, `${title}: let’s plan it together. Open and type your name.`), url: editLink() });
   $('[data-v]', d).onclick = () => shareText({ title, text: title, url: viewLink() });
@@ -938,6 +943,6 @@ async function route() {
   history.replaceState({ view: 'home' }, '');
   if (M.ready()) { paint(); welcome(); cameBack(); } else waiting();
 }
-addEventListener('hashchange', route);
+addEventListener('hashchange', () => { if (location.href !== here) route(); });
 route();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

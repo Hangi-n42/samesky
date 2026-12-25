@@ -355,9 +355,9 @@ function rateText(c, r, home) {
 }
 export function moneyView() {
   const t = S.trip, est = estimate(t, people()), s = settle(t), per = s.total / people(), cap = t.budget?.amount;
-  const plan = html`<section class="card"><h2>${T('한 사람 예상 비용', 'Estimated per person')}</h2><p class="big">${money(est.total, t.currency, true)}</p>${est.total ? costBar(est) : ''}${noPrice()}${priceBar('', { quiet: true })}
+  const plan = html`<section class="card"><h2>${T('한 사람 예상 비용', 'Estimated per person')}</h2><p class="big">${money(est.total, t.currency, true)}</p>${est.total ? costBar(est) : ''}${noPrice()}
     ${cap && canEdit() ? html`<p class="sub">${est.total <= cap ? T(`예산 ${money(cap, t.currency, true)}보다 ${money(cap - est.total, t.currency, true)} 여유 있어요`, `${money(cap - est.total, t.currency, true)} under the ${money(cap, t.currency, true)} budget`) : T(`예산 ${money(cap, t.currency, true)}을 ${money(est.total - cap, t.currency, true)} 넘어요`, `${money(est.total - cap, t.currency, true)} over the ${money(cap, t.currency, true)} budget`)}</p>` : ''}
-    ${Object.keys(t.rates || {}).length ? html`<p class="sub">${Object.entries(t.rates).map(([c, r]) => rateText(c, r, t.currency)).join(' · ')}</p>` : ''}</section>`;
+    ${Object.keys(t.rates || {}).length ? html`<p class="sub">${Object.entries(t.rates).map(([c, r]) => rateText(c, r, t.currency)).join(' · ')}</p>` : ''}${priceBar('', { quiet: true })}</section>`;
   if (!canEdit()) return html`${topbar()}<section class="hero small"><h1>${T('돈', 'Money')}</h1></section>${plan}`;
   return html`${topbar()}<section class="hero small"><p>${T('지금까지 함께 쓴 돈', 'Spent together so far')}</p><h1>${money(s.total, t.currency)}</h1>${s.total ? html`<p>${T(`한 사람 ${money(per, t.currency, true)}`, `${money(per, t.currency, true)} each`)}</p>` : ''}</section>
   ${t.members.length < 1 ? html`<section class="card"><p>${T('정산하려면 일행 이름이 필요해요.', 'Add people to split costs.')}</p><button class="btn" data-act="share">${icon('users')}${T('일행 추가', 'Add people')}</button></section>` : ''}

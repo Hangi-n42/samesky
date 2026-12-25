@@ -27,6 +27,8 @@ export function distanceKm(a, b) {
 export function extractTrip(text) {
   const src = String(text || '').replace(/^\uFEFF/, '');
   const tries = [src];
+  const page = src.match(/<script id="trip"[^>]*>([\s\S]*?)<\/script>/);   // the page from core/page.js, given as a file
+  if (page) tries.push(page[1]);
   for (const m of src.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) tries.push(m[1]);
   const at = src.indexOf('{'), end = src.lastIndexOf('}');
   if (at >= 0 && end > at) tries.push(src.slice(at, end + 1));

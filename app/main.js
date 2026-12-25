@@ -110,9 +110,15 @@ async function start() {
   await M.closeTrip();
   document.title = T('같은 하늘 · 여행을 같이 짜고 남기는 곳', 'Same Sky · plan and keep a trip together');
   const trips = (await M.DB.allTrips().catch(() => [])).filter(t => t.title).sort((a, b) => b.opened - a.opened);
+  const wait = asked.get();
   if (!draft.start) { draft.start = addDays(today(), 60).slice(0, 7) + '-01'; draft.end = addDays(addDays(today(), 150).slice(0, 7) + '-01', -1); }
   app.innerHTML = html`<header class="top"><span class="brand">${T('같은 하늘', 'Same Sky')}</span><button class="glass pill" data-act="lang">${lang === 'ko' ? 'English' : '한국어'}</button></header>
   ${trips.length ? html`<section class="mine"><h2>${T('내 여행', 'My trips')}</h2>${trips.map(t => html`<button class="card tap line" data-open="${t.id}"><span><strong>${t.title}</strong><small>${t.dates ? fmtRange(t.dates.start, t.dates.end) : ''}${t.secret ? '' : ` · ${T('보기 전용', 'view only')}`}</small></span>${icon('next')}</button>`)}</section>` : ''}
+  ${wait ? html`<section class="card wait"><h2>${T(`AI가 ${wait.to} 여행을 짜고 있어요`, `Your AI is planning ${wait.to}`)}</h2>
+    <p>${T('답에 ‘여행 열기’ 버튼이나 링크가 있으면 그것만 누르세요. 여기로 바로 이어져요.', 'If the answer has a button or link that opens the trip, press it. It brings you straight back here.')}</p>
+    <p>${T('글로만 답했다면 답을 복사한 뒤 아래를 누르세요.', 'If it only answered in text, copy the answer and press this.')}</p>
+    <button class="btn main big" data-act="clip">${icon('paste')}${T('복사한 답으로 여행 만들기', 'Make the trip from what I copied')}</button>
+    <div class="duo"><button class="btn" data-act="paste">${T('파일로 받았어요', 'I got a file')}</button><button class="btn" data-act="again">${T('다시 부탁하기', 'Ask again')}</button></div></section>` : ''}
   <form class="ask" id="ask" autocomplete="off"><h1 class="mad">
     <input name="to" value="${draft.to}" placeholder="${T('리스본', 'Lisbon')}" aria-label="${T('여행지', 'Destination')}" required>${T('에', '')}<br>
     ${T('', 'between ')}<input type="date" name="start" value="${draft.start}" aria-label="${T('가장 빠른 날', 'Earliest day')}" required>${T('부터', ' and ')}<br><input type="date" name="end" value="${draft.end}" aria-label="${T('가장 늦은 날', 'Latest day')}" required>${T('사이에', ',')}<br>
@@ -125,9 +131,9 @@ async function start() {
       <div class="two"><label>${T('출발하는 곳', 'Leaving from')}<input name="origin" value="${draft.origin}" placeholder="${T('서울', 'Seoul')}"></label><label>${T('1인 예산', 'Budget each')}<input name="budget" value="${draft.budget}" placeholder="${T('200만 원', '$1,500')}"></label></div>
       <label>${T('꼭 지켜 줬으면 하는 것', 'Anything it must respect')}<textarea name="notes" rows="2" placeholder="${T('무릎이 약한 사람이 있어요. 해산물 알레르기.', 'Someone has a bad knee. Shellfish allergy.')}">${draft.notes}</textarea></label></div>
     <button class="btn main big">${icon('wand')}${T('AI에게 맡기기', 'Hand it to your AI')}</button>
-    <button type="button" class="btn big" data-act="paste">${icon('paste')}${T('AI에게 받은 결과 넣기', 'Add your AI’s answer')}</button></form>
+    ${wait ? '' : html`<button type="button" class="btn have" data-act="paste">${T('AI의 답을 이미 받았어요', 'I already have an answer')}</button>`}</form>
   <button class="card demo tap" data-act="demo"><img src="examples/scenes/bridge.svg" alt="" width="1080" height="1350"><span><small>${T('가입 없이 둘러보기', 'Look around, no sign-up')}</small><strong>${T('리스본에서 포르투까지, 예시 여행', 'Lisbon to Porto, an example trip')}</strong></span></button>
-  <section class="how card"><h2>${T('이렇게 이어져요', 'How it goes')}</h2><ol><li><b>${T('맡기기', 'Hand over')}</b>${T('클로드든 ChatGPT든 쓰던 AI가 이 사이트의 안내를 읽고 날짜, 가격, 일정을 조사해요.', 'Claude, ChatGPT or whichever AI you use reads this site’s guide and works out dates, prices and days.')}</li><li><b>${T('같이 고치기', 'Edit together')}</b>${T('링크를 보내면 일행은 이름만 적고 바로 고쳐요. 가입도 키도 없어요.', 'Send a link. Friends type a name and start editing. No accounts, no keys.')}</li><li><b>${T('남기기', 'Keep')}</b>${T('여행 중 남긴 사진과 한 줄이 SNS에 올릴 카드가 돼요.', 'Photos and one-liners from the road become cards you can post.')}</li></ol></section>
+  <section class="how card"><h2>${T('이렇게 이어져요', 'How it goes')}</h2><ol><li><b>${T('맡기기', 'Hand over')}</b>${T('클로드든 ChatGPT든 쓰던 AI가 이 사이트의 안내를 읽고 날짜, 가격, 일정을 조사해요.', 'Claude, ChatGPT or whichever AI you use reads this site’s guide and works out dates, prices and days.')}</li><li><b>${T('열기', 'Open')}</b>${T('AI가 준 버튼이나 링크를 누르면 일정, 지도, 예산이 담긴 우리 여행 페이지가 생겨요.', 'Press the button or link your AI gives you and your trip gets its own page, with days, maps and budget.')}</li><li><b>${T('같이 고치기', 'Edit together')}</b>${T('링크를 보내면 일행은 이름만 적고 바로 고쳐요. 가입도 키도 없어요.', 'Send a link. Friends type a name and start editing. No accounts, no keys.')}</li><li><b>${T('남기기', 'Keep')}</b>${T('여행 중 남긴 사진과 한 줄이 SNS에 올릴 카드가 돼요.', 'Photos and one-liners from the road become cards you can post.')}</li></ol></section>
   <footer class="foot"><p><a href="llms.txt">${T('AI를 위한 안내', 'Guide for AI assistants')}</a> · <a href="https://github.com/Hangi-n42/samesky" rel="noopener">GitHub</a></p><p>${T('일정은 암호화되어 저장되고, 링크를 가진 사람만 볼 수 있어요.', 'Trips are encrypted. Only people with the link can read them.')}</p></footer>`;
   const n = new Date(); const h = n.getHours() + n.getMinutes() / 60; setSky(h, true, h >= 5.5 && h < 20.6 ? 13.6 : 1.4);
   scrollTo(0, 0);
@@ -148,45 +154,65 @@ function promptText() {
     !!d.origin && L(`- 출발: ${d.origin}`, `- Leaving from: ${d.origin}`), !!d.budget && L(`- 1인 예산: ${d.budget}`, `- Budget per person: ${d.budget}`),
     d.meals.length > 0 && L(`- 먹고 싶은 것: ${d.meals.join(', ')}`, `- Food: ${d.meals.join(', ')}`), d.activities.length > 0 && L(`- 하고 싶은 것: ${d.activities.join(', ')}`, `- Things to do: ${d.activities.join(', ')}`),
     L(`- 속도: ${d.pace}`, `- Pace: ${d.pace}`), !!d.notes && L(`- 꼭 지킬 것: ${d.notes}`, `- Must respect: ${d.notes}`), '',
-    L('한국어로 써 줘. 마지막에는 안내에 있는 형식의 여행 파일을 줘.', 'Write in English. Finish with the trip file in the format the guide describes.'),
+    L('한국어로 써 줘. 다 되면 안내의 "Hand it over"대로, 내가 누르기만 하면 여행이 열리는 링크나 버튼으로 줘.', 'Write in English. When it is done, follow "Hand it over" in the guide: give me a link or a button that opens the trip with one press.'),
   ].filter(x => x !== false).join('\n');
 }
+const asked = { get: () => { try { return JSON.parse(localStorage.getItem('asked')); } catch { return null; } }, set: v => { try { v ? localStorage.setItem('asked', JSON.stringify(v)) : localStorage.removeItem('asked'); } catch { /* private window */ } } };
 function handOver() {
   const text = promptText(), q = encodeURIComponent(text);
-  const d = sheet(html`<h2>${T('쓰던 AI에게 보내세요', 'Send it to your AI')}</h2><p>${T('인터넷 검색을 켠 상태가 좋아요. 칸이 비어 있으면 붙여 넣으세요. 이미 복사해 뒀어요.', 'Web search should be on. If the box comes up empty, paste: it is already copied.')}</p>
-    <div class="llms"><a class="btn main" target="_blank" rel="noopener" href="https://claude.ai/new?q=${q}">Claude</a><a class="btn main" target="_blank" rel="noopener" href="https://chatgpt.com/?q=${q}">ChatGPT</a><button class="btn" data-copy>${icon('copy')}${T('다른 AI에 쓰게 복사', 'Copy for another AI')}</button></div>
-    <pre class="prompt">${text}</pre><p>${T('답이 오면 여기로 돌아와 결과를 넣으세요.', 'When the answer arrives, come back and add it here.')}</p><button class="btn big" data-paste>${icon('paste')}${T('AI에게 받은 결과 넣기', 'Add your AI’s answer')}</button>`);
+  let sent = false;
+  const d = sheet(html`<h2>${T('쓰던 AI를 골라 주세요', 'Which AI do you use?')}</h2><p>${T('부탁할 말은 다 적어 뒀어요. 열리면 보내기만 누르세요. 칸이 비어 있으면 붙여 넣으면 돼요.', 'Your request is written. Just press send. If the box comes up empty, paste: it is already copied.')}</p>
+    <div class="llms"><a class="btn main" data-sent target="_blank" rel="noopener" href="https://claude.ai/new?q=${q}">Claude</a><a class="btn main" data-sent target="_blank" rel="noopener" href="https://chatgpt.com/?q=${q}">ChatGPT</a><button class="btn" data-sent data-copy>${icon('copy')}${T('다른 AI에 쓰게 복사', 'Copy for another AI')}</button></div>
+    <details><summary>${T('AI에게 보낼 말 보기', 'See the request')}</summary><pre class="prompt">${text}</pre></details>`, { onclose: () => { if (sent && landing) start(); } });
   navigator.clipboard?.writeText(text).catch(() => {});
   $('[data-copy]', d).onclick = () => copy(text);
-  $('[data-paste]', d).onclick = () => { d.shut(); setTimeout(paste, 220); };
+  d.addEventListener('click', e => { if (e.target.closest('[data-sent]')) { sent = true; asked.set({ to: draft.to, text }); setTimeout(() => d.isConnected && d.shut(), 500); } });
+}
+
+/** One tap: take the answer the person just copied. Opens the full sheet when the clipboard is out of reach or holds something else. */
+async function fromClipboard(onto) {
+  let text;
+  try { text = await navigator.clipboard.readText(); } catch { return paste({ onto }); }
+  paste({ text, onto });
 }
 
 /** Takes a file, a pasted chat answer or an import link; says what is wrong in words that can go back to the LLM. */
 function paste({ text = '', onto } = {}) {
-  const d = sheet(html`<h2>${onto ? T('바뀐 계획 넣기', 'Add the changed plan') : T('받은 결과 넣기', 'Add the answer')}</h2><p>${T('AI의 답을 통째로 붙여 넣어도 돼요. 여행 파일만 알아서 찾아요.', 'Paste the whole answer. The trip file inside is found for you.')}</p>
-    <textarea class="paste" rows="6" aria-label="${T('AI의 답', 'The answer')}" placeholder='{ "format": "samesky/1", … }'>${text}</textarea>
-    <div class="duo"><button class="btn" data-clip>${icon('paste')}${T('붙여넣기', 'Paste')}</button><label class="btn">${icon('file')}${T('파일 고르기', 'Choose a file')}<input type="file" accept=".json,.txt,.md,application/json,text/plain" hidden></label></div><div id="found" aria-live="polite"></div>`);
+  const d = sheet(html`<div class="give"><h2>${onto ? T('AI가 바꾼 계획 넣기', 'Bring in the changed plan') : T('AI의 답으로 여행 만들기', 'Make a trip from the answer')}</h2><p>${T('AI가 준 답을 통째로 복사해서 아래에 넣으세요. 설명이 섞여 있어도 일정만 골라내요.', 'Copy the whole answer from your AI and put it here. Extra text is fine: only the plan is picked out.')}</p>
+    <textarea class="paste" rows="5" aria-label="${T('AI의 답', 'The answer')}" placeholder="${T('여기를 길게 눌러 붙여넣기', 'Long-press here and paste')}">${text}</textarea>
+    <div class="duo"><button class="btn" data-clip>${icon('paste')}${T('붙여넣기', 'Paste')}</button><label class="btn">${icon('file')}${T('파일로 받았어요', 'I got a file')}<input type="file" accept=".json,.txt,.md,.html,application/json,text/plain,text/html" hidden></label></div></div><div id="found" aria-live="polite"></div>`);
   const box = $('.paste', d), found = $('#found', d);
   const look = async () => {
     const raw = box.value.trim();
+    d.classList.remove('got');
     if (!raw) { found.innerHTML = ''; return; }
+    if (!raw.includes('{') && !raw.includes('#i=') && raw.includes('llms.txt')) {
+      found.innerHTML = html`<div class="bad"><strong>${T('이건 AI에게 보낼 말이에요', 'This is the request, not the answer')}</strong><p>${T('AI에게 보낸 뒤, AI가 준 답을 복사해 오세요.', 'Send it to your AI, then copy what it answers.')}</p></div>`;
+      return;
+    }
     const m = raw.match(/#i=[\w-]+/);
     let { trip, error } = extractTrip(m ? await unpackLink(m[0]).catch(() => '') : raw);
-    const words = { 'no-json': T('여행 파일을 찾지 못했어요.', 'No trip file found.'), 'cut-off': T('답이 중간에 끊겼어요.', 'The answer was cut off.'), 'bad-json': T('파일 형식이 깨졌어요.', 'The file is malformed.') };
+    const words = { 'no-json': T('여기에는 일정이 없어요.', 'There is no plan in this text.'), 'cut-off': T('답이 중간에 끊겼어요.', 'The answer was cut off.'), 'bad-json': T('파일 형식이 깨졌어요.', 'The file is malformed.') };
     const { errors, warnings } = trip ? check(trip) : { errors: [{ path: '', message: words[error] }], warnings: [] };
     if (errors.length) {
       const back = [T('여행 파일에 문제가 있어서 열리지 않아. 아래를 고쳐서 전체 파일을 다시 줘.', 'The trip file does not open. Fix the following and send the whole file again.'), ...(error ? [{ 'no-json': 'No JSON object with "format": "samesky/1" was found.', 'cut-off': 'The JSON ended early. If it is long, send it as a downloadable file.', 'bad-json': 'The JSON does not parse.' }[error]] : errors.slice(0, 20).map(e => `- ${e.path}: ${e.message}`)), `${BASE}llms.txt`].join('\n');
-      found.innerHTML = html`<div class="bad"><strong>${error ? words[error] : T(`고칠 곳이 ${errors.length}개 있어요`, `${errors.length} thing(s) to fix`)}</strong><p>${T('아래 버튼으로 복사해서 AI에게 그대로 보내면 고쳐 줘요.', 'Copy this and send it back to your AI.')}</p><button class="btn main" data-back>${icon('copy')}${T('AI에게 보낼 말 복사', 'Copy a note for your AI')}</button></div>`;
+      found.innerHTML = html`<div class="bad"><strong>${error ? words[error] : T(`고칠 곳이 ${errors.length}개 있어요`, `${errors.length} thing(s) to fix`)}</strong><p>${T('AI에게 보낼 말을 만들어 뒀어요. 복사해서 보내면 AI가 고쳐 줘요.', 'A note for your AI is ready. Copy it, send it, and your AI will fix this.')}</p><button class="btn main" data-back>${icon('copy')}${T('AI에게 보낼 말 복사', 'Copy a note for your AI')}</button></div>`;
       $('[data-back]', found).onclick = () => copy(back);
       return;
     }
-    const t = normalize(trip), est = estimate(t);
-    found.innerHTML = html`<div class="good"><strong>${t.title}</strong><p>${fmtRange(t.dates.start, t.dates.end)} · ${T(`${t.days.length}일`, `${t.days.length} days`)}${est.total ? ` · ${T('1인 ', '')}${money(est.total, t.currency, true)}${T('', ' each')}` : ''}</p>
+    const t = normalize(trip), est = estimate(t), changes = onto ? M.planChanges(t).length : 0;
+    if (onto && !changes) {
+      found.innerHTML = html`<div class="bad"><strong>${T('지금 계획과 똑같아요', 'Same as the current plan')}</strong><p>${T('AI가 준 새 답을 복사했는지 확인해 주세요.', 'Check that you copied the new answer from your AI.')}</p></div>`;
+      return;
+    }
+    d.classList.add('got');
+    found.innerHTML = html`<div class="good">${onto ? '' : html`<small>${T('AI가 짠 여행이 도착했어요', 'Your trip has arrived')}</small>`}<strong>${t.title}</strong><p>${fmtRange(t.dates.start, t.dates.end)} · ${T(`${t.days.length}일`, `${t.days.length} days`)}${est.total ? ` · ${T('1인 ', '')}${money(est.total, t.currency, true)}${T('', ' each')}` : ''}</p>
       ${warnings.length ? html`<details><summary>${T(`확인하면 좋은 점 ${warnings.length}개`, `${warnings.length} thing(s) worth a look`)}</summary><ul>${warnings.slice(0, 12).map(w => html`<li><code>${w.path}</code> ${w.message}</li>`)}</ul></details>` : ''}
-      ${onto ? '' : html`<label>${T('내 이름', 'Your name')}<input name="name" maxlength="20" placeholder="${T('일행에게 보일 이름', 'Shown to your friends')}"></label>`}<button class="btn main big" data-make>${onto ? T(`${M.planChanges(t).length}곳 바꾸기`, `Apply ${M.planChanges(t).length} change(s)`) : T('여행 만들기', 'Create the trip')}</button></div>`;
+      ${onto ? '' : html`<label>${T('내 이름', 'Your name')}<input name="name" maxlength="20" placeholder="${T('일행에게 보일 이름', 'Shown to your friends')}"></label>`}<button class="btn main big" data-make>${onto ? T(`${changes}곳 바꾸기`, `Apply ${changes} change(s)`) : T('여행 만들기', 'Create the trip')}</button></div>`;
     $('[data-make]', found).onclick = async e => {
       e.target.disabled = true;
       if (onto) { const n = M.replan(t); d.shut(); toast(T(`${n}곳을 바꿨어요`, `${n} change(s) applied`)); return; }
+      asked.set(null);
       const link = await M.createTrip(t, $('[name=name]', found).value.trim());
       d.shut(); landing = false; greeted = !!S.cur.me;
       history.pushState({ view: 'home' }, '', link);
@@ -346,9 +372,9 @@ function stays(id) {
 }
 function askAi() {
   const d = sheet(html`<h2>${T('무엇을 바꿀까요?', 'What should change?')}</h2><textarea class="paste" rows="3" placeholder="${T('셋째 날을 더 느긋하게. 저녁은 해산물로.', 'Make day three slower. Seafood for dinner.')}" aria-label="${T('바꿀 내용', 'Request')}"></textarea>
-    <button class="btn main big" data-copy>${icon('copy')}${T('지금 계획과 함께 복사', 'Copy with the current plan')}</button><p>${T('쓰던 AI에게 붙여 넣고, 받은 답을 아래에 넣으면 바뀐 곳만 적용돼요.', 'Paste it into your AI, then add the answer below. Only what changed is applied.')}</p><button class="btn big" data-paste>${icon('paste')}${T('바뀐 계획 넣기', 'Add the changed plan')}</button>`);
+    <button class="btn main big" data-copy>${icon('copy')}${T('지금 계획과 함께 복사', 'Copy with the current plan')}</button><p>${T('쓰던 AI에게 붙여 넣고, 답이 오면 복사해서 돌아와 아래를 누르세요. 바뀐 곳만 적용돼요.', 'Paste it into your AI. When it answers, copy that, come back and press below. Only what changed is applied.')}</p><button class="btn big" data-paste>${icon('paste')}${T('복사한 답으로 바꾸기', 'Apply what I copied')}</button>`);
   $('[data-copy]', d).onclick = () => { copy([T('이 여행 계획을 바꿔 줘:', 'Change this trip plan:'), $('.paste', d).value.trim() || T('(원하는 것을 적어 주세요)', '(say what you want)'), '', T(`안내: ${BASE}llms.txt 의 "Changing a plan". id는 그대로 두고, 전체 파일을 다시 줘.`, `Guide: "Changing a plan" in ${BASE}llms.txt. Keep every id and send back the whole file.`), '', '```json', JSON.stringify(M.planFile()), '```'].join('\n')); d.clean(); };
-  $('[data-paste]', d).onclick = () => { d.close(); d.remove(); paste({ onto: true }); };
+  $('[data-paste]', d).onclick = () => { d.close(); d.remove(); fromClipboard(true); };
 }
 function history_() {
   const KIND = { item: T('일정', 'Stop'), day: T('날', 'Day'), booking: T('예약', 'Booking'), pack: T('준비물', 'Packing'), member: T('일행', 'Person'), expense: T('쓴 돈', 'Spending'), journal: T('기록', 'Record'), meta: T('여행 정보', 'Trip'), stay: T('숙소', 'Stay'), flight: T('항공', 'Flight') };
@@ -428,7 +454,7 @@ function studio() {
 // ---------- taps ----------
 const ACTS = {
   trips: () => { history.pushState({}, '', BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), ai: askAi, history: history_, sources, settings, studio,
-  spend: () => spend(), additem: () => editItem(), paste: () => { keepDraft(); paste(); }, record: b => record(+b.dataset.day), tick: b => tick(b.dataset.k),
+  spend: () => spend(), additem: () => editItem(), paste: () => { keepDraft(); paste(); }, clip: () => fromClipboard(), again: () => { asked.set(null); keepDraft(); start(); }, record: b => record(+b.dataset.day), tick: b => tick(b.dataset.k),
   like: b => { if (!canEdit()) return; const k = `vote:${b.dataset.id}~${S.cur.me}`; if (!S.cur.me) return (greeted = false, welcome()); const on = S.cur.records.get(k)?.v; M.write(k, on ? null : { v: 1 }); },
   phase: b => { S.demoPhase = b.dataset.v; S.view = 'home'; S.day = null; morph(paint); }, lang: () => { keepDraft(); setLang(lang === 'ko' ? 'en' : 'ko'); location.reload(); },
   demo: () => { history.pushState({ view: 'home' }, '', '#demo'); route(); },

@@ -137,14 +137,34 @@ With a shell, run `node tools/samesky.mjs check trip.json` and fix every ERROR a
 
 ## 6. Hand it over
 
-Pick the first one you can do.
+The person should only have to press something. Do not end with raw JSON and instructions if you can do A or B. Pick the first one you can do.
 
 A. Shell with network: `node tools/samesky.mjs publish trip.json`. It stores the trip encrypted and prints an edit link and a view link. Give the person both. The edit link is like a key: tell them to send it only to the people going. Do not post it anywhere else or keep it in a repository.
    If no relay can be reached, the command prints an import link instead. Give them that. Opening it and pressing the button does the rest.
 
-B. You can create files but have no network: save the JSON as `trip.json` and give it as a download. Tell them: open https://hangi-n42.github.io/samesky/ , press "Add your AI's answer" ("AI에게 받은 결과 넣기" in Korean) and choose the file.
+B. You can make a page or a file (an artifact, a canvas, a code tool, a sandbox), even without network: make the page below, called `open-trip.html`, with the whole trip in place of TRIP. Show it as an HTML artifact if you can, otherwise give it as a download. Tell the person: open it and press the button. In JSON strings write every `<` as `\u003c`. Translate the button. Change nothing else. If you have this repository, `node tools/samesky.mjs page trip.json` writes the same page.
+   Do not write a long `#i=` link out by hand: one wrong character breaks it.
 
-C. Chat only: put the whole JSON in one ```json code block with nothing left out and no comments. Tell them to copy your answer, open the site and press "Add your AI's answer". If the file is too long for one message, plan fewer details for later days rather than splitting it.
+```html
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Same Sky</title>
+<body style="margin:0;min-height:100vh;display:grid;place-content:center;gap:20px;padding:24px;box-sizing:border-box;text-align:center;font:18px/1.5 system-ui,sans-serif;color:#1b2150;background:linear-gradient(#8cc4f2,#fbe3c4)">
+<h1 id="name" style="margin:0;word-break:keep-all"></h1>
+<a id="go" target="_blank" rel="noopener" style="padding:18px 30px;border-radius:99px;background:#d3432a;color:#fff;font-weight:700;text-decoration:none">Open the trip in Same Sky</a>
+<script id="trip" type="application/json">
+TRIP
+</script>
+<script>
+(async () => {
+  const trip = JSON.parse(document.getElementById('trip').textContent);
+  document.getElementById('name').textContent = trip.title;
+  const packed = new Blob([JSON.stringify(trip)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  let s = ''; for (const b of new Uint8Array(await new Response(packed).arrayBuffer())) s += String.fromCharCode(b);
+  document.getElementById('go').href = 'https://hangi-n42.github.io/samesky/#i=' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+})();
+</script>
+```
+
+C. Chat only: put the whole JSON in one ```json code block with nothing left out and no comments. Tell them, in their language: copy this answer, open https://hangi-n42.github.io/samesky/ and press "Make the trip from what I copied" ("복사한 답으로 여행 만들기" in Korean), or "I already have an answer" ("AI의 답을 이미 받았어요") if that is not there. If the file is too long for one message, plan fewer details for later days rather than splitting it.
 
 End with a short message in the person's language: the chosen dates and why, the cost per person and how much of it is estimated, what to book first and by when, and your assumptions. Do not repeat the itinerary in chat.
 
@@ -156,7 +176,7 @@ The person may paste their current file with a request, or give you an edit link
 
 - Keep every `id` you received. New entries need no id. Removing an entry deletes it from the plan.
 - Change only what was asked, plus what must move because of it.
-- Send back the whole file, not a fragment.
+- Send back the whole file, not a fragment, in one ```json code block or as a `.json` file. Not as the page from section 6: that would start a second trip. The person copies it and presses "Apply what I copied" ("복사한 답으로 바꾸기") in the trip.
 - Votes, records, spending and what is ticked off as booked live on the site and survive a change.
 
 With a shell and an edit link: `node tools/samesky.mjs pull "<edit link>" trip.json`, edit, `check`, then `node tools/samesky.mjs push "<edit link>" trip.json`.

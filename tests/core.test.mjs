@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { check, extractTrip, normalize, estimate, addDays } from '../core/format.js';
 import { windows, rank } from '../core/rank.js';
 import { merge, diffTrip, toTrip, toFile, settle } from '../core/records.js';
 import { keysFromSecret, keysFromHash, linkHash, newSecret, packLink, unpackLink } from '../core/crypto.js';
+import { PAGE, tripPage } from '../core/page.js';
 import { Sync } from '../core/sync.js';
 import { startRelay } from './relay.mjs';
 
@@ -44,6 +46,18 @@ test('finds the trip in a chat answer', () => {
   assert.equal(extractTrip('{"title":"x","days":[{').error, 'cut-off');
   assert.equal(extractTrip('sorry').error, 'no-json');
 });
+test('the one-button page: same in the guide, and its link opens the same trip', async () => {
+  const site = 'https://hangi-n42.github.io/samesky/', guide = await readFile(new URL('../llms.txt', import.meta.url), 'utf8');
+  assert.ok(guide.includes(PAGE.replace('SITE', site).replace('BUTTON', 'Open the trip in Same Sky')));
+  const trip = { ...tiny(), title: "A </script> & $' title" }, page = tripPage(trip, site);
+  assert.deepEqual(extractTrip(page).trip, trip);
+  const els = { trip: { textContent: page.match(/json">([\s\S]*?)<\/script>/)[1] }, name: {}, go: {} };
+  new Function('document', page.match(/<script>([\s\S]*?)<\/script>/)[1])({ getElementById: id => els[id] });
+  for (let i = 0; i < 50 && !els.go.href; i++) await new Promise(r => setTimeout(r, 10));
+  assert.ok(els.go.href.startsWith(site + '#i='));
+  assert.deepEqual(JSON.parse(await unpackLink(els.go.href.slice(site.length))), trip);
+});
+
 test('costs are per person in the home currency', () => assert.equal(estimate(normalize(tiny())).total, 10 * 1700 + 20 * 1700));
 
 test('dates: windows and ranking', () => {

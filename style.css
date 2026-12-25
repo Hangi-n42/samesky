@@ -135,3 +135,6 @@ input:not([type=radio],[type=checkbox],[type=file]), select, textarea { width: 1
 ::view-transition-group(panel), ::view-transition-group(day), ::view-transition-group(phase) { animation-duration: .42s; animation-timing-function: var(--ease); } ::view-transition-old(panel), ::view-transition-new(panel) { height: 100%; width: 100%; object-fit: cover; object-position: top; overflow: clip; border-radius: 30px; } ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .24s; } ::view-transition-group(dock) { z-index: 9; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { :root { --glass: var(--paper); } .glass, #dock { backdrop-filter: none; -webkit-backdrop-filter: none; } }
+/* waiting for the AI, and the answer once it is here */
+.wait { margin-top: 18px; display: grid; gap: 10px; } .wait p { color: var(--soft); } .wait .duo { margin-top: 0; } .wait .btn { white-space: normal; text-align: center; }
+.have { width: 100%; margin-top: 10px; } .give { display: grid; gap: 14px; } .sheet.got .give { display: none; } .good > small { font-weight: 650; color: var(--soft); }

@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { check, extractTrip, normalize, addDays, isDate, estimate } from '../core/format.js';
 import { windows, rank } from '../core/rank.js';
 import { keysFromSecret, keysFromHash, linkHash, newSecret, packLink, b64url, random } from '../core/crypto.js';
+import { tripPage } from '../core/page.js';
 import { connectOnce, RELAYS, Relay } from '../core/sync.js';
 import { merge, diffTrip, toTrip, toFile } from '../core/records.js';
 
@@ -19,6 +20,7 @@ Choosing dates
 Making the trip
   check    trip.json            problems to fix before sharing
   pack     trip.json            a link that carries the whole plan (works without a network)
+  page     trip.json [open-trip.html]   a small page with one button that opens the trip (no network needed)
   publish  trip.json            puts it online, encrypted; prints an edit link and a view link
   pull     "<edit link>" [out.json]
   push     "<edit link>" trip.json      sends a changed plan; votes, records and spending stay
@@ -126,6 +128,13 @@ const commands = {
     if (bad) fail(`\n${bad} error(s). Fix them and run check again.`);
     const e = estimate(normalize(trip));
     print(`OK. ${trip.days.length} days, about ${Math.round(e.total).toLocaleString('en')} ${trip.currency} per person.`);
+  },
+  async page() {
+    const trip = await load(args[0]);
+    if (report(trip)) fail('Fix the errors first.');
+    const out = args[1] || 'open-trip.html';
+    await writeFile(out, tripPage(trip, site));
+    print(`Wrote ${out}. Give this file to the person: opening it and pressing its button opens the trip.`);
   },
   async pack() {
     const trip = await load(args[0]);

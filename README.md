@@ -7,7 +7,7 @@
 ![Same Sky on a phone: planning, a day, after the trip](docs/screens.png)
 
 1. **Hand it to your AI.** Say where, roughly when (a week to six months) and what you like. Claude, ChatGPT or any other assistant reads [the guide](llms.txt), compares dates by price, weather and crowds, and plans the days.
-2. **Plan together.** Add the answer to the site and send one link. Friends type a name and start editing: stops, votes, bookings, spending.
+2. **Open it and plan together.** Your AI hands you a button or a link. Press it and the trip has its own page. (An AI that can only write text? Copy its answer and press one button on the site.) Send the link. Friends type a name and start editing: stops, votes, bookings, spending.
 3. **Keep it.** One photo and one line a day. Afterwards, download cards sized for posts and stories.
 
 ![Share cards in three styles](docs/cards.png)

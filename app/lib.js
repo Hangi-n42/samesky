@@ -52,7 +52,7 @@ export function sheet(body, { from, wide, onclose } = {}) {
   let dirty = false, closing = false;
   d.addEventListener('input', () => { dirty = true; });
   const shut = () => {
-    if (closing) return; closing = true;
+    if (closing) return; closing = d.leaving = true;
     const done = () => { if ($('#toast', d)) ($$('dialog[open]').filter(x => x !== d).at(-1) || document.body).append($('#toast')); d.close(); d.remove(); onclose?.(); };
     if (from?.isConnected) {
       morph(() => { d.style.viewTransitionName = 'none'; from.style.viewTransitionName = 'panel'; done(); }).then(() => { from.style.viewTransitionName = ''; });
@@ -70,6 +70,7 @@ export function sheet(body, { from, wide, onclose } = {}) {
     from.style.viewTransitionName = 'panel';
     morph(() => { from.style.viewTransitionName = ''; d.style.viewTransitionName = 'panel'; d.classList.add('still'); d.showModal(); }).then(() => { d.style.viewTransitionName = ''; });
   } else d.showModal();
+  dispatchEvent(new Event('sheet'));
   return d;
 }
 

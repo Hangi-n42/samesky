@@ -65,16 +65,29 @@ addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimat
 
 function go(view, { day, push = true } = {}) {
   const change = () => { S.view = view; if (day != null) S.day = day; paint(); scrollTo(0, 0); };
-  if (push) history.pushState({ view, day: S.day }, '');
+  if (push) visit({ view, day: S.day });
   morph(change);
 }
 let here = location.href; // the address of what is on the screen
+// Every open sheet has a step of its own in the history, so Back on a phone closes the sheet instead of leaving the site.
+let held = false; // on such a step now
+const gone = new Set(); // links replaced on this device
+addEventListener('sheet', () => { if (!history.state?.guard) history.pushState({ ...history.state, guard: true }, ''); held = true; });
+/** A new page in the history. It takes the place of a sheet's step, so that Back never lands on a closed sheet. */
+function visit(state, url = '') { history[history.state?.guard ? 'replaceState' : 'pushState'](state, '', url); held = false; }
 addEventListener('popstate', e => {
-  // Back closes the sheet on top and leaves the page where it is, as people expect on a phone; half-written text is kept.
-  const top = $$('dialog[open]').at(-1);
-  if (top) { history.pushState({ view: S.view, day: S.day }, '', here); return void top.dispatchEvent(new Event('cancel', { cancelable: true })); }
+  if (gone.has(location.hash)) history.replaceState(e.state, '', here);
+  const left = held, view = e.state?.view || 'home', same = location.href === here && (landing || !S.trip || view === S.view), top = $$('dialog[open]').at(-1);
+  held = !!e.state?.guard;
+  if (top) {
+    if (!same) history.pushState({ view: S.view, day: S.day }, '', here);
+    top.dispatchEvent(new Event('cancel', { cancelable: true })); // half-written text keeps its sheet open
+    if (!held && $$('dialog[open]').some(d => !d.leaving)) dispatchEvent(new Event('sheet'));
+    return;
+  }
+  if (left && !held && same) return history.back(); // the step of a sheet closed by hand: this press is for the page before
   if (!S.trip || landing) return;
-  morph(() => { S.view = e.state?.view || 'home'; if (e.state?.day != null) S.day = e.state.day; paint(); });
+  morph(() => { S.view = view; if (e.state?.day != null) S.day = e.state.day; paint(); });
 });
 
 let repaint, lists = []; // lists in open sheets, redrawn with the page
@@ -232,7 +245,7 @@ function paste({ text = '', onto } = {}) {
     if (link) {
       d.classList.add('got');
       found.innerHTML = html`<div class="good"><small>${T('AI가 짠 여행이 도착했어요', 'Your trip has arrived')}</small><strong>${T('여행 링크를 찾았어요', 'Found the link to your trip')}</strong><button class="btn main big" data-go-link>${T('여행 열기', 'Open the trip')}</button></div>`;
-      $('[data-go-link]', found).onclick = () => { d.close(); d.remove(); history.pushState({ view: 'home' }, '', `${BASE}#${link[1]}`); route(); };
+      $('[data-go-link]', found).onclick = () => { d.close(); d.remove(); visit({ view: 'home' }, `${BASE}#${link[1]}`); route(); };
       return;
     }
     if (error && m && !packed) error = 'cut-link';
@@ -263,7 +276,7 @@ function paste({ text = '', onto } = {}) {
       asked.set(null);
       const link = await M.createTrip(t, $('[name=name]', found).value.trim());
       d.shut(); landing = false; greeted = !!S.cur.me;
-      history.pushState({ view: 'home' }, '', link);
+      visit({ view: 'home' }, link);
       morph(paint).then(() => share(true));
     };
   };
@@ -288,7 +301,7 @@ function share(fresh) {
   if ($('[data-e]', d)) $('[data-e]', d).onclick = () => shareText({ title, text: T(`${title}, 같이 짜자. 열고 이름만 적으면 돼.`, `${title}: let’s plan it together. Open and type your name.`), url: editLink() });
   $('[data-v]', d).onclick = () => shareText({ title, text: title, url: viewLink() });
   if ($('form', d)) $('form', d).onsubmit = e => { e.preventDefault(); const n = e.target.name.value.trim(); if (!n) return; M.add('member', { name: n }); d.shut(); toast(T(`${n} 추가했어요`, `${n} added`)); };
-  if ($('[data-rotate]', d)) $('[data-rotate]', d).onclick = async e => { e.target.disabled = true; const l = await M.rotate(); history.replaceState({ view: 'home' }, '', l); d.shut(); paint(); setTimeout(() => share(true), 250); };
+  if ($('[data-rotate]', d)) $('[data-rotate]', d).onclick = async e => { e.target.disabled = true; const l = await M.rotate(); gone.add(location.hash); history.replaceState({ view: 'home' }, '', l); held = false; d.shut(); paint(); setTimeout(() => share(true), 250); };
 }
 const demoOnly = () => toast(T('예시에서는 공유와 저장을 하지 않아요. 내 여행을 만들면 쓸 수 있어요.', 'The example is not shared or saved. Create your own trip to use this.'), { ms: 4200 });
 
@@ -871,11 +884,11 @@ function studio() {
 
 // ---------- taps ----------
 const ACTS = {
-  trips: () => { history.pushState({}, '', BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), find: b => stays(null, part('booking:' + b.dataset.v)), ai: () => askAi(), choose: b => choose(b.dataset.v), prices: b => askPrices(b.dataset.v), history: history_, sources, settings, studio,
+  trips: () => { visit({}, BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), find: b => stays(null, part('booking:' + b.dataset.v)), ai: () => askAi(), choose: b => choose(b.dataset.v), prices: b => askPrices(b.dataset.v), history: history_, sources, settings, studio,
   spend: () => spend(), additem: () => editItem(), paste: () => { keepDraft(); paste(); }, clip: () => fromClipboard(), again: () => { asked.set(null); keepDraft(); start(); }, record: b => record(+b.dataset.day), late: b => late(+b.dataset.day), swap: b => swap(b.dataset.id), keepplan: b => M.keepPlan(b.dataset.id), tick: b => tick(b.dataset.k),
   like: b => { if (!canEdit()) return; const k = `vote:${b.dataset.id}~${S.cur.me}`; if (!S.cur.me) return ($$('dialog[open]').forEach(d => { d.close(); d.remove(); }), greeted = false, welcome()); const on = S.cur.records.get(k)?.v; M.write(k, on ? null : { v: 1 }); },
   phase: b => { S.demoPhase = b.dataset.v; S.view = 'home'; S.day = null; morph(paint); }, lang: () => { keepDraft(); setLang(lang === 'ko' ? 'en' : 'ko'); location.reload(); },
-  demo: () => { history.pushState({ view: 'home' }, '', '#demo'); route(); },
+  demo: () => { visit({ view: 'home' }, '#demo'); route(); },
 };
 document.addEventListener('click', e => {
   if (e.target.closest('a')) return;
@@ -921,7 +934,7 @@ async function openSaved(id) {
   const t = await M.DB.getTrip(id);
   const { keysFromSecret } = await import('../core/crypto.js');
   const keys = t.secret ? await keysFromSecret(t.secret) : { ...t.view, canEdit: false };
-  history.pushState({ view: 'home' }, '', linkHash(keys, { relays: t.relays }));
+  visit({ view: 'home' }, linkHash(keys, { relays: t.relays }));
   await route();
 }
 

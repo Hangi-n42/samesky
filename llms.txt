@@ -131,6 +131,12 @@ One JSON object. Fields marked * are required. Leave out what you do not know; d
 }
 ```
 
+The site turns `flights` and `stays` into buttons that open booking sites with the dates and number of people filled in. For that:
+
+- `from` and `to` are 3-letter airport codes ("ICN"). List the way there and the way back as two flights, each with its `date`.
+- Give every stay a `place` with `lat` and `lon` (the neighbourhood is enough), and set `request.people`.
+- Keep one booking per thing to book, and name it plainly: "Flights", "Hotel in Porto", "Fast train". Put your own `link` in only if you opened that page.
+
 Count flights once: put them in `flights`, and a flight that appears in a day has no cost there. The same goes for `stays`.
 
 With a shell, run `node tools/samesky.mjs check trip.json` and fix every ERROR and every warning you can. Without one, check by hand: valid JSON, dates consecutive, no overlaps, nothing on a closed day, travel times believable, a rate for every currency, a source for every seen price.
@@ -177,6 +183,7 @@ The person may paste their current file with a request, or give you an edit link
 - Keep every `id` you received, and `asOf` if the file has it. New entries need no id. Removing an entry deletes it from the plan.
 - Change only what was asked, plus what must move because of it.
 - Send back the whole file, not a fragment, in one ```json code block or as a `.json` file. Not as the page from section 6: that would start a second trip. The person copies it and presses "Apply what I copied" ("복사한 답으로 바꾸기") in the trip.
+- `booked` on a flight or stay is the group's own mark. Leave it as it is, also when you change the dates: the site then warns them.
 - Votes, records, spending and what is ticked off as booked live on the site and survive a change.
 
 With a shell and an edit link: `node tools/samesky.mjs pull "<edit link>" trip.json`, edit, `check`, then `node tools/samesky.mjs push "<edit link>" trip.json`.

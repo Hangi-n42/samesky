@@ -1,8 +1,9 @@
 // The five screens of an open trip. Each returns html; main.js wires the taps.
-import { T, html, icon, safeUrl, fmtDate, fmtRange, weekday, money } from './lib.js';
+import { T, html, icon, safeUrl, fmtDate, fmtRange, weekday, money, today, lang } from './lib.js';
 import { S, canEdit, me, now, phase, dayNumber } from './state.js';
 import { estimate, addDays, daysBetween, distanceKm } from '../core/format.js';
 import { settle } from '../core/records.js';
+import { tickets, findFlight, findStay, findOther, coveredBy, partsOf, stateOf } from '../core/booking.js';
 import { skyAt, hourOf } from './sky.js';
 
 export const TYPES = {
@@ -86,6 +87,63 @@ const topbar = () => {
 const cities = () => [...new Set(S.trip.days.map(d => d.city).filter(Boolean))];
 const empty = (ic, text, button) => html`<div class="empty">${icon(ic)}<p>${text}</p>${button || ''}</div>`;
 
+// ---------- Booking ----------
+/** Never search for a day that is over, here or at the destination. */
+const forSearch = () => { const a = today(), b = now().date; return { people: people(), today: a > b ? a : b, lang }; };
+export const refs = (kind, list) => list.map(x => `${kind}:${x.id}`).join(' ');
+/** A link that leaves for a booking site. `ref`: what to ask about when the person comes back. */
+const leave = (url, ref, cls, label) => html`<a class="${cls}" href="${url}" data-out="${ref}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+const heads = n => T(`${n}명`, n === 1 ? '1 person' : `${n} people`);
+const WHY = {
+  date: T('날짜가 정해지지 않아 일반 검색으로 열려요.', 'No date yet, so this opens a plain search.'),
+  place: T('정확한 위치를 몰라 일반 검색으로 열려요. 날짜는 직접 골라 주세요.', 'The exact place is unclear, so this opens a plain search. Pick the dates there.'),
+  early: T('아직 예약이 열리지 않았을 수 있어 일반 검색으로 열려요.', 'Booking may not be open yet, so this opens a plain search.'),
+  long: T('90박이 넘으면 예약 사이트가 받지 않아 일반 검색으로 열려요.', 'Booking sites stop at 90 nights, so this opens a plain search.'),
+  many: T('인원이 많아 일반 검색으로 열려요.', 'A large group, so this opens a plain search.'),
+};
+/** The buttons under one ticket or one stay: look for it, say it is booked, open what the AI found. */
+function finder({ found, ref, label, when, list, extra }) {
+  const states = list.map(x => stateOf(S.trip, x)), booked = states.every(s => s === 'booked'), moved = states.includes('moved');
+  const links = [...new Set(list.map(x => safeUrl(x.link)).filter(Boolean))], [first, second] = found?.sites || [];
+  return html`<div class="find">${moved ? html`<p class="hot">${T('예약한 뒤 계획이 바뀌었어요. 예약한 날짜를 확인해 주세요.', 'The plan changed after this was booked. Check the dates on your booking.')}</p>` : ''}
+    ${found ? html`<div class="${second ? 'duo' : 'solo'}">${leave(first.url, ref, 'btn main', label)}${second ? leave(second.url, ref, 'btn', second.name) : ''}</div>
+      <small>${found.exact ? T(`${first.name}에서 ${when}, ${heads(found.people)}으로 열려요.`, `Opens ${first.name} for ${when}, ${heads(found.people)}.`) : WHY[found.why]}${found.exact && found.people < people() ? T(' 인원이 많아 1명 가격으로 찾아요.', ' A large group, so it looks up the price for one.') : ''}</small>` : ''}
+    <div class="chips">${canEdit() ? html`<button class="chip" data-book="${ref}" aria-pressed="${String(booked)}">${icon('check')}${booked ? T('예약함', 'Booked') : T('예약했어요', 'I booked it')}</button>` : booked ? html`<span class="chip">${icon('check')}${T('예약함', 'Booked')}</span>` : ''}
+      ${links.map(u => leave(u, booked ? '' : ref, 'chip', html`${icon('link')}${T('AI가 준 링크', 'Link from your AI')}`))}${extra || ''}</div></div>`;
+}
+const KIND = { round: T('왕복', 'round trip'), oneway: T('편도', 'one way'), multi: T('다구간', 'multi-city') };
+const pencil = (kind, x) => (canEdit() ? html`<button class="round" data-change="${kind}:${x.id}" aria-label="${T('고치기', 'Edit')}">${icon('edit')}</button>` : '');
+export function ticketCard(ticket, note) {
+  const list = ticket.flatMap(l => l.parts), found = findFlight(S.trip, ticket, forSearch()), legs = found?.legs;
+  return html`<section class="deal">${list.map(f => html`<div class="placebox">${icon('flight')}<span><strong>${f.from} → ${f.to}</strong><small>${f.date ? fmtDate(f.date) : ''}${f.time ? ` ${f.time}` : ''}${f.note ? `${f.date ? ' · ' : ''}${f.note}` : ''}</small>${f.cost ? html`<small><b>${costText(f.cost)}</b> · ${note(f.cost)}</small>` : ''}</span>${pencil('flight', f)}</div>`)}
+    ${finder({ found, ref: refs('flight', list), label: T('항공권 찾기', 'Find flights'), when: found?.exact ? `${KIND[found.kind]} ${legs.length > 1 ? fmtRange(legs[0].date, legs.at(-1).date) : fmtDate(legs[0].date)}` : '', list })}</section>`;
+}
+export function stayCard(s, note, alone) {
+  return html`<section class="deal"><div class="placebox">${icon('stay')}<span>${alone ? '' : html`<strong>${s.name}</strong>`}<small>${fmtRange(s.checkin, s.checkout)}</small>${s.note ? html`<small>${s.note}</small>` : ''}${s.cost ? html`<small><b>${costText(s.cost)}</b> · ${note(s.cost)}</small>` : ''}</span>${pencil('stay', s)}</div>
+    ${finder({ found: findStay(S.trip, s, forSearch()), ref: refs('stay', [s]), label: T('숙소 찾기', 'Find a place'), when: fmtRange(s.checkin, s.checkout), list: [s], extra: s.place?.name ? html`<a class="chip" href="${wayUrl(s.place)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a>` : '' })}</section>`;
+}
+/** What a to-do still needs: searches for flights and stays that are not booked yet. */
+export function openFor(b) {
+  const c = coveredBy(S.trip, b), o = forSearch();
+  return { c, tickets: c.tickets.map(t => ({ t, found: findFlight(S.trip, t, o) })).filter(x => x.found), stays: c.stays.map(s => ({ s, found: findStay(S.trip, s, o) })).filter(x => x.found) };
+}
+function bookingButton(b) {
+  if (b.done) return '';
+  const { c, tickets: fly, stays: beds } = openFor(b), n = fly.length + beds.length;
+  if (!partsOf(c).length) return safeUrl(b.link) ? '' : leave(findOther(S.trip, b, lang), 'booking:' + b.id, 'btn sm', T('예약할 곳 찾기', 'Find where to book'));
+  if (!n) return '';
+  const label = fly.length && beds.length ? T('항공권과 숙소 찾기', 'Find flights and stays') : fly.length ? T('항공권 찾기', 'Find flights') : T('숙소 찾기', 'Find a place');
+  if (n > 1) return html`<button class="btn sm" data-act="find" data-v="${b.id}">${label}${icon('next')}</button>`;
+  return leave((fly[0] || beds[0]).found.sites[0].url, fly.length ? refs('flight', fly[0].t.flatMap(l => l.parts)) : refs('stay', [beds[0].s]), 'btn sm', label);
+}
+/** Flights and stays that no to-do mentions, or whose dates moved after booking, must not be missed. */
+function bookingHints() {
+  const t = S.trip, parts = [...t.flights, ...t.stays], listed = new Set(t.bookings.flatMap(b => partsOf(coveredBy(t, b)))), o = forSearch();
+  if (parts.some(x => stateOf(t, x) === 'moved')) return html`<button class="more" data-act="stays">${T('예약한 뒤 바뀐 날짜가 있어요', 'Some booked dates have changed')}</button>`;
+  const left = [t.flights.some(f => !listed.has(f)) && tickets(t).some(x => findFlight(t, x, o)), t.stays.some(s => !listed.has(s) && findStay(t, s, o))];
+  return left.some(Boolean) ? html`<button class="more" data-act="stays">${left[0] && left[1] ? T('항공권과 숙소 찾기', 'Find flights and stays') : left[0] ? T('항공권 찾기', 'Find flights') : T('숙소 찾기', 'Find places to stay')}</button>` : '';
+}
+
 // ---------- Home ----------
 export function home() {
   const p = phase();
@@ -99,10 +157,10 @@ function hero(sticker, small) {
 function before() {
   const t = S.trip, n = now(), left = daysBetween(n.date, t.dates.start);
   const todo = t.bookings.filter(b => !b.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
-  const est = estimate(t, people());
+  const est = estimate(t, people()), hints = bookingHints();
   return html`${hero(T(`D-${left}`, `${left} days`), T('같은 하늘 아래', 'to the same sky'))}
   ${todo.length ? html`<section class="card"><h2>${T('먼저 할 일', 'Do first')}</h2><ul class="todo">${todo.slice(0, 3).map(b => bookingRow(b, n.date))}</ul>
-    ${t.bookings.length > 3 ? html`<button class="more" data-act="bookings">${T(`예약 ${t.bookings.length}개 모두 보기`, `All ${t.bookings.length} bookings`)}</button>` : ''}</section>` : ''}
+    ${t.bookings.length > 3 ? html`<button class="more" data-act="bookings">${T(`예약 ${t.bookings.length}개 모두 보기`, `All ${t.bookings.length} bookings`)}</button>` : ''}${hints}</section>` : hints ? html`<section class="card"><h2>${T('예약', 'Bookings')}</h2>${hints}</section>` : ''}
   ${t.dateOptions.length ? dates() : ''}
   ${route()}
   ${est.total ? html`<section class="card tap" data-go="money"><h2>${T('한 사람 예상 비용', 'Estimated per person')}</h2><p class="big">${money(est.total, t.currency, true)}</p>${costBar(est)}</section>` : ''}`;
@@ -111,8 +169,8 @@ export function bookingRow(b, date = now().date) {
   const left = b.due ? daysBetween(date, b.due) : null;
   const when = b.done ? T('예약함', 'Booked') : left == null ? '' : left < 0 ? T('기한 지남', 'Overdue') : left === 0 ? T('오늘까지', 'Due today') : T(`${fmtDate(b.due)}까지`, `by ${fmtDate(b.due)}`);
   return html`<li class="${b.done ? 'done' : ''}"><button class="tick" data-act="tick" data-k="booking:${b.id}" aria-pressed="${String(!!b.done)}" aria-label="${T('예약함으로 표시', 'Mark as booked')}" ${canEdit() ? '' : 'disabled'}>${b.done ? icon('check') : ''}</button>
-    <div><strong>${b.title}</strong><span class="${left != null && left <= 7 && !b.done ? 'hot' : ''}">${when}${b.why && !b.done ? ` · ${b.why}` : ''}</span></div>
-    ${safeUrl(b.link) ? html`<a class="round" href="${b.link}" target="_blank" rel="noopener noreferrer" aria-label="${T('예약 페이지 열기', 'Open booking page')}">${icon('link')}</a>` : ''}</li>`;
+    <div><strong>${b.title}</strong><span class="${left != null && left <= 7 && !b.done ? 'hot' : ''}">${when}${b.why && !b.done ? ` · ${b.why}` : ''}</span>${bookingButton(b)}</div>
+    ${safeUrl(b.link) ? html`<a class="round" href="${b.link}" data-out="${b.done ? '' : 'booking:' + b.id}" target="_blank" rel="noopener noreferrer" aria-label="${T('AI가 준 링크 열기', 'Open the link from your AI')}">${icon('link')}</a>` : ''}</li>`;
 }
 function dates() {
   const o = S.trip.dateOptions, r = S.trip.request || {};

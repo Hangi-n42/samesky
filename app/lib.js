@@ -31,7 +31,7 @@ export function morph(change) {
 }
 
 let toastTimer;
-export function toast(text, { action, run, ms = 3200 } = {}) {
+export function toast(text, { action, run, ms = action ? 7000 : 3200 } = {}) {
   let el = $('#toast');
   const host = $$('dialog[open]').at(-1) || document.body; // stay above an open sheet
   if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); }
@@ -40,7 +40,7 @@ export function toast(text, { action, run, ms = 3200 } = {}) {
   if (action) $('button', el).onclick = () => { el.classList.remove('on'); run(); };
   requestAnimationFrame(() => el.classList.add('on'));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('on'), action ? 7000 : ms);
+  toastTimer = setTimeout(() => el.classList.remove('on'), ms);
 }
 
 /** A bottom sheet. Half-written text is never lost to a stray tap. */

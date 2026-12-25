@@ -195,3 +195,57 @@ test('sync: what is made private or deleted leaves the relays, whoever wrote it'
     await until(async () => { const s = await open(); return !s.includes('first') && !s.includes('second') && s.includes('stays'); });
   } finally { a.sync.stop(); b.sync.stop(); r.close(); }
 });
+
+test('booking links carry the plan’s own dates, places and head count, or none at all', async () => {
+  const { airport, tickets, findFlight, findStay, coveredBy, finished, stateOf, bookedKey } = await import('../core/booking.js');
+  for (const [s, c] of [['ICN', 'ICN'], ['인천 (ICN)', 'ICN'], ['Seoul ICN', 'ICN'], ['인천공항', 'ICN'], ['도쿄 나리타', 'NRT'], ['Lisbon', 'LIS'], ['Paris, Texas', null], ['New York, USA', null], ['SAN JOSE', null], ['', null]]) assert.equal(airport(s), c, s);
+  const o = { people: 3, today: '2026-12-25', lang: 'ko' }, f = (from, to, date, more) => ({ id: from + to, from, to, date, ...more }), way = t => tickets(t).map(k => k.map(l => `${l.from}-${l.to}`).join('+'));
+  const url = (t, i = 0, x = o) => findFlight(t, tickets(t)[i], x);
+
+  // The three packed values were opened on Google Flights and showed these cities, dates and passengers.
+  const round = { flights: [f('ICN', 'LIS', '2027-06-04'), f('LIS', 'ICN', '2027-06-13')] };
+  assert.match(url(round).sites[0].url, /tfs=GhoSCjIwMjctMDYtMDRqBRIDSUNOcgUSA0xJUxoaEgoyMDI3LTA2LTEzagUSA0xJU3IFEgNJQ05AAUABQAFIAZgBAQ&/);
+  assert.equal(url(round).sites[1].url, 'https://www.skyscanner.co.kr/transport/flights/icn/lis/270604/270613/?adultsv2=3');
+  assert.match(url({ flights: [f('ICN', 'LIS', '2027-06-04')] }).sites[0].url, /tfs=GhoSCjIwMjctMDYtMDRqBRIDSUNOcgUSA0xJU0ABQAFAAUgBmAEC&/);
+  const jaw = { flights: [f('ICN', 'LIS', '2027-06-04'), f('OPO', 'ICN', '2027-06-13')] };
+  assert.match(url(jaw).sites[0].url, /tfs=GhoSCjIwMjctMDYtMDRqBRIDSUNOcgUSA0xJUxoaEgoyMDI3LTA2LTEzagUSA09QT3IFEgNJQ05AAUABQAFIAZgBAw&/);
+  assert.equal(url(jaw).sites[1].url, 'https://www.skyscanner.co.kr/transport/d/icn/2027-06-04/lis/opo/2027-06-13/icn?adultsv2=3');
+
+  assert.deepEqual(way({ flights: [f('ICN', 'BKK', '2027-06-04'), f('BKK', 'HAN', '2027-06-10'), f('HAN', 'SGN', '2027-06-15'), f('SGN', 'ICN', '2027-06-20')] }), ['ICN-BKK+SGN-ICN', 'BKK-HAN', 'HAN-SGN']);
+  assert.deepEqual(way({ flights: [f('ICN', 'DOH', '2027-06-04'), f('DOH', 'LIS', '2027-06-04'), f('LIS', 'ICN', '2027-06-13')] }), ['ICN-LIS+LIS-ICN'], 'a change of planes is one leg');
+  assert.deepEqual(way({ flights: [f('ICN', 'NRT', '2027-06-04'), f('NRT', 'ICN', '2027-06-04')] }), ['ICN-NRT+NRT-ICN'], 'a day trip is not a change of planes');
+
+  // Nothing is filled in when something is missing, too far off, or over.
+  assert.equal(url({ flights: [f('ICN', 'LIS', '2027-06-04'), f('LIS', 'ICN')] }).why, 'date');
+  assert.equal(url({ flights: [f('ICN', '어딘가', '2027-06-04')] }).why, 'place');
+  assert.equal(url({ flights: [f('ICN', 'LIS', '2028-06-04')] }).why, 'early');
+  assert.equal(url({ flights: [f('ICN', 'LIS', '2026-12-01')] }), null);
+  assert.equal(url(round, 0, { ...o, today: '2027-06-08' }).kind, 'oneway', 'during the trip only the way back is left');
+  assert.equal(url(round, 0, { ...o, people: 12 }).people, 1);
+
+  const day = (date, city, lat, lon) => ({ date, city, items: [{ type: 'sight', place: { lat, lon } }] });
+  const stay = (id, checkin, checkout, place) => ({ id, name: '민트네 집', checkin, checkout, place });
+  const trip = { days: [day('2027-06-09', '포르투', 41.1, -8.6), day('2027-06-10', '포르투', 41.2, -8.7), day('2027-06-12', '리스본', 38.7, -9.1)], stays: [stay('s1', '2027-06-09', '2027-06-12', { name: 'Ribeira', lat: 41.14123, lon: -8.6128 }), stay('s2', '2027-06-12', '2027-06-13')],
+    bookings: [{ id: 'b1', title: '포르투 숙소' }, { id: 'b2', title: '축제날 숙소' }, { id: 'b3', title: '호텔 근처 식당' }], flights: [] };
+  const got = findStay(trip, trip.stays[0], o), q = new URL(got.sites[0].url).searchParams;
+  assert.deepEqual(['ss', 'latitude', 'longitude', 'checkin', 'checkout', 'group_adults'].map(k => q.get(k)), ['포르투', '41.141', '-8.613', '2027-06-09', '2027-06-12', '3']);
+  assert.ok(got.sites.every(s => !decodeURIComponent(s.url).includes('민트')), 'the name of a stay is not sent');
+  assert.equal(new URL(findStay(trip, trip.stays[1], o).sites[0].url).searchParams.get('latitude'), '38.7', 'falls back to what is planned nearby');
+  assert.equal(findStay({ ...trip, days: [] }, trip.stays[1], o).why, 'place');
+  assert.equal(findStay(trip, stay('x', '2027-06-09', '2027-10-20', trip.stays[0].place), o).why, 'long');
+  assert.equal(findStay(trip, trip.stays[0], { ...o, today: '2027-06-10' }), null);
+
+  assert.deepEqual(coveredBy(trip, trip.bookings[0]).stays.map(s => s.id), ['s1']);
+  assert.equal(coveredBy(trip, trip.bookings[1]).sure, false); assert.ok(coveredBy(trip, trip.bookings[2]).other);
+  trip.stays[0].booked = bookedKey(trip.stays[0]);
+  assert.deepEqual(finished(trip).map(b => b.id), ['b1']);
+  trip.stays[0].checkin = '2027-06-10'; assert.equal(stateOf(trip, trip.stays[0]), 'moved');
+});
+
+test('a re-plan does not touch what people marked as booked', () => {
+  const file = { ...tiny(), stays: [{ id: 's1', name: 'Inn', checkin: '2027-06-01', checkout: '2027-06-02' }] }, map = new Map();
+  merge(map, diffTrip(map, file, 'a'));
+  merge(map, [{ k: 'stay:s1', v: { ...map.get('stay:s1').v, booked: 'x' }, t: Date.now() + 5, by: 'b' }]);
+  merge(map, diffTrip(map, { ...file, stays: [{ ...file.stays[0], note: 'new' }] }, 'a'));
+  assert.equal(toTrip(map).stays[0].booked, 'x'); assert.equal(toTrip(map).stays[0].note, 'new');
+});

@@ -4,6 +4,8 @@ import { normalize, FORMAT } from './format.js';
 
 // record: { k: 'item:d1-1', v: {...} | null, t: clock in ms, by: device id, who: member id }
 const LISTS = { stays: 'stay', flights: 'flight', bookings: 'booking', dateOptions: 'option', packing: 'pack', phrases: 'phrase', sources: 'source', members: 'member' };
+// What people ticked off. A changed plan from an LLM never sets or clears these.
+const MARKS = { booking: 'done', pack: 'done', stay: 'booked', flight: 'booked' };
 const PRIVATE = new Set(['expense', 'budget']);
 // Anything else at the top level of a file stays out: this record is readable with a view link.
 const META = ['format', 'lang', 'title', 'subtitle', 'currency', 'rates', 'ratesChecked', 'destination', 'request', 'dates'];
@@ -106,14 +108,14 @@ export function diffTrip(map, trip, by, who, { base, asOf = trip.asOf } = {}) {
       const have = map.get(k), was = base.values[k];
       if (was && same(was, v)) continue;
       const to = have?.v && was ? onTop(have.v, was, v) : v;
-      if (have?.v && ['booking', 'pack'].includes(kindOf(k))) { delete to.done; if (have.v.done) to.done = have.v.done; }
+      if (have?.v && MARKS[kindOf(k)]) { const m = MARKS[kindOf(k)]; delete to[m]; if (have.v[m]) to[m] = have.v[m]; }
       if (!have?.v || !same(have.v, to)) out.push({ k, v: to, t, by, who });
     }
   } else for (const [k, v] of Object.entries(next)) {
     const have = map.get(k);
     if (have && later(have)) continue;
     // Whether something is booked or packed is decided by people, not by a re-plan.
-    const keep = have?.v && ['booking', 'pack'].includes(kindOf(k)) ? { ...v, done: have.v.done } : v;
+    const mark = MARKS[kindOf(k)], keep = have?.v && mark ? { ...v, [mark]: have.v[mark] } : v;
     // Things added on the site carry no position; gaining one in a round trip is not a change.
     if (have?.v && have.v.n === undefined) delete keep.n;
     if (!have?.v || !same(have.v, keep)) out.push({ k, v: keep, t, by, who });

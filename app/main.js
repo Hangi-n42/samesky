@@ -9,6 +9,7 @@ import { check, extractTrip, normalize, estimate, ITEM_TYPES, addDays } from '..
 import { keysFromHash, linkHash, unpackLink } from '../core/crypto.js';
 import { kindOf } from '../core/records.js';
 import { RELAYS } from '../core/sync.js';
+import { tickets, bookedKey, stateOf, coveredBy, coveringOf, partsOf, finished } from '../core/booking.js';
 
 const app = $('#app'), dock = $('#dock'), BASE = location.href.replace(/[#?].*$/, '');
 const VIEWS = { home: ['house', T('홈', 'Home')], days: ['days', T('일정', 'Days')], money: ['money', T('돈', 'Money')], records: ['camera', T('기록', 'Records')], more: ['more', T('더보기', 'More')] };
@@ -65,11 +66,12 @@ addEventListener('popstate', e => {
   morph(() => { S.view = e.state?.view || 'home'; if (e.state?.day != null) S.day = e.state.day; paint(); });
 });
 
-let repaint;
+let repaint, lists = []; // lists in open sheets, redrawn with the page
 M.onChange(why => {
   if (landing || !S.trip) return;
   const bar = $('#sync');
   if (why === 'status') { if (bar) { const [ic, l] = V.syncText(); bar.innerHTML = html`${icon(ic)}<span>${l}</span>`; } return; }
+  lists = lists.filter(l => l.d.isConnected); lists.forEach(l => l.fill());
   clearTimeout(repaint);
   repaint = setTimeout(() => { if (S.trip && !landing) { if (!M.ready()) waiting(); else { const y = scrollY; paint(); scrollTo(0, y); welcome(); } } }, why === 'sync' ? 120 : 0);
 });
@@ -369,23 +371,86 @@ function spend(old) {
   if (old) $('[data-del]', d).onclick = () => { const { id, _t, _who, ...v } = old; M.write('expense:' + id, null); d.shut(); toast(T('지웠어요', 'Deleted'), { action: T('되돌리기', 'Undo'), run: () => M.write('expense:' + id, v) }); };
 }
 
+/** Draws `body` into the sheet now and again whenever the trip changes while it is open. */
+function live(d, body) {
+  const fill = () => { $('#list', d).innerHTML = body(); };
+  fill(); lists.push({ d, fill });
+}
 function listSheet(kind, title, body, placeholder) {
   const d = sheet(html`<h2>${title}</h2><div id="list"></div>${canEdit() ? html`<form class="inline"><input name="t" maxlength="120" placeholder="${placeholder}" aria-label="${placeholder}"><button class="btn">${T('추가', 'Add')}</button></form>` : ''}`);
-  const fill = () => { $('#list', d).innerHTML = body(); }; fill();
-  d.addEventListener('click', e => { const b = e.target.closest('[data-act=tick]'); if (b) { e.stopPropagation(); tick(b.dataset.k); fill(); } });
-  if ($('form', d)) $('form', d).onsubmit = e => { e.preventDefault(); const v = e.target.t.value.trim(); if (!v) return; M.add(kind, { title: v }); e.target.reset(); d.clean(); fill(); };
+  live(d, body);
+  if ($('form', d)) $('form', d).onsubmit = e => { e.preventDefault(); const v = e.target.t.value.trim(); if (!v) return; M.add(kind, { title: v }); e.target.reset(); d.clean(); };
 }
-const tick = k => { const v = S.cur.records.get(k)?.v; if (v && canEdit()) M.patch(k, { done: v.done ? undefined : true }); };
+
+// ---------- booking: leave for a site, come back, tick it off ----------
+const part = ref => { const [kind, id] = ref.split(':'); return { booking: S.trip.bookings, stay: S.trip.stays, flight: S.trip.flights }[kind]?.find(x => x.id === id); };
+const refOf = x => (x.checkin ? 'stay:' : 'flight:') + x.id;
+/** Marks flights, stays and to-dos as booked or not, and keeps the to-do list and the cards saying the same thing. Returns how to take it back. */
+function mark(list, on) {
+  const was = new Map(), set = (ref, field, v) => { if (!was.has(ref)) was.set(ref, { [field]: part(ref)[field] }); M.patch(ref, { [field]: v }); };
+  if (!canEdit()) return () => {};
+  const all = new Set(list.filter(part));
+  for (const r of [...all]) {
+    const x = part(r);
+    if (r.startsWith('booking:')) { const c = coveredBy(S.trip, x); if (c.sure) partsOf(c).forEach(p => all.add(refOf(p))); }
+    else if (!on) for (const b of S.trip.bookings) if (b.done && (coveringOf(S.trip, x).includes(b) || (b.done === 'auto' && partsOf(coveredBy(S.trip, b)).includes(x)))) all.add('booking:' + b.id);
+  }
+  for (const r of all) r.startsWith('booking:') ? set(r, 'done', on || undefined) : set(r, 'booked', on ? bookedKey(part(r)) : undefined);
+  if (on) for (const b of finished(S.trip)) set('booking:' + b.id, 'done', 'auto');
+  return () => { for (const [ref, v] of was) if (part(ref)) M.patch(ref, v); };
+}
+const isDone = ref => { const x = part(ref); return !x || (ref.startsWith('booking:') ? !!x.done : stateOf(S.trip, x) === 'booked'); };
+const away = { get: () => { try { return JSON.parse(sessionStorage.getItem('away')); } catch { return null; } }, set: v => { try { v ? sessionStorage.setItem('away', JSON.stringify(v)) : sessionStorage.removeItem('away'); } catch { /* private window */ } } };
+document.addEventListener('click', e => { const a = e.target.closest('a[data-out]'); if (a && canEdit()) away.set(a.dataset.out ? { trip: S.cur.id, list: a.dataset.out.split(' '), at: Date.now() } : null); }, true);
+/** Back from a booking site: one question, one tap. Kept in sessionStorage because phones drop the page while another app is open. */
+function cameBack() {
+  const a = away.get();
+  if (!a || document.hidden || landing || !S.cur || !M.ready() || a.trip !== S.cur.id) return;
+  if (Date.now() - a.at < 4000) return; // a glance, or the new tab still opening
+  away.set(null);
+  if (Date.now() - a.at > 6 * 3600e3 || a.list.every(isDone)) return;
+  const x = part(a.list.find(part)), name = x.title || x.name || T(`${x.from} → ${x.to} 항공권`, `${x.from} → ${x.to} flights`);
+  toast(T(`‘${name}’ 예약했나요?`, `Did you book “${name}”?`), { action: T('예약했어요', 'Yes'), ms: 15000, run: () => { const back = mark(a.list, true); toast(T('예약함으로 표시했어요', 'Marked as booked'), { action: T('되돌리기', 'Undo'), run: back }); } });
+}
+document.addEventListener('visibilitychange', () => setTimeout(cameBack, 400));
+const tick = k => { const v = S.cur.records.get(k)?.v; if (!v || !canEdit()) return; if (k.startsWith('booking:')) mark([k], !v.done); else M.patch(k, { done: v.done ? undefined : true }); };
 const bookings = () => listSheet('booking', T('예약', 'Bookings'), () => html`<ul class="todo">${S.trip.bookings.map(b => V.bookingRow(b))}</ul>`, T('예약할 것 추가', 'Add a booking'));
 const packing = () => listSheet('pack', T('준비물', 'Packing'), () => html`<ul class="todo">${S.trip.packing.map(p => html`<li class="${p.done ? 'done' : ''}"><button class="tick" data-act="tick" data-k="pack:${p.id}" aria-pressed="${String(!!p.done)}" aria-label="${p.title}" ${canEdit() ? '' : 'disabled'}>${p.done ? icon('check') : ''}</button><div><strong>${p.title}</strong></div></li>`)}</ul>`, T('챙길 것 추가', 'Add something'));
 function phrases() {
   const d = sheet(html`<h2>${T('보여 주는 한마디', 'Phrases to show')}</h2><p>${T('누르면 크게 보여요.', 'Tap to make it big.')}</p><ul class="says">${S.trip.phrases.map((p, i) => html`<li><button data-say="${i}"><strong>${p.local}</strong><span>${p.meaning}</span>${p.say ? html`<small>${p.say}</small>` : ''}</button></li>`)}</ul>`);
   d.addEventListener('click', e => { const b = e.target.closest('[data-say]'); if (!b) return; const p = S.trip.phrases[b.dataset.say]; const x = sheet(html`<p class="shout">${p.local}</p><p class="lead">${p.meaning}</p>`, { from: b }); x.classList.add('loud'); });
 }
-function stays(id) {
-  const t = S.trip, one = id ? t.stays.filter(s => s.id === id) : t.stays;
-  sheet(html`<h2>${id ? one[0].name : T('항공과 숙소', 'Flights and stays')}</h2>${id ? '' : t.flights.map(f => html`<div class="placebox">${icon('flight')}<span><strong>${f.from} → ${f.to}</strong><small>${f.date ? fmtDate(f.date) : ''}${f.time ? ` ${f.time}` : ''} ${f.note || ''}</small>${f.cost ? html`<small><b>${V.costText(f.cost)}</b> · ${costNote(f.cost)}</small>` : ''}</span></div>`)}
-    ${one.map(s => html`<div class="placebox">${icon('stay')}<span>${id ? '' : html`<strong>${s.name}</strong>`}<small>${fmtRange(s.checkin, s.checkout)}</small>${s.note ? html`<small>${s.note}</small>` : ''}${s.cost ? html`<small><b>${V.costText(s.cost)}</b> · ${costNote(s.cost)}</small>` : ''}</span></div>${s.place?.name ? html`<a class="btn" href="${V.wayUrl(s.place)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a>` : ''}`)}`);
+/** Flights and stays: all of them, one stay, or what one to-do stands for. */
+function stays(id, todo) {
+  const only = todo && new Set(partsOf(coveredBy(S.trip, todo)).map(refOf));
+  const body = () => {
+    const t = S.trip, show = x => !only || only.has(refOf(x));
+    return html`${id ? '' : tickets(t).filter(k => k.some(l => l.parts.some(show))).map(k => V.ticketCard(k, costNote))}${t.stays.filter(s => (id ? s.id === id : show(s))).map(s => V.stayCard(s, costNote, !!id))}`;
+  };
+  const d = sheet(html`<h2>${id ? part('stay:' + id).name : todo ? todo.title : T('항공과 숙소', 'Flights and stays')}</h2><div id="list" class="deals"></div><p class="fine">${T('인원은 모두 어른으로 찾아요. 가격과 조건은 예약 사이트에서 확인하세요.', 'Everyone is searched as an adult. Check price and terms on the booking site.')}</p>`);
+  live(d, body);
+  d.addEventListener('click', e => {
+    const b = e.target.closest('[data-book],[data-change]'); if (!b) return;
+    if (b.dataset.change) return changePart(b.dataset.change);
+    const list = b.dataset.book.split(' '), on = b.getAttribute('aria-pressed') !== 'true';
+    const back = mark(list, on); toast(on ? T('예약함으로 표시했어요', 'Marked as booked') : T('예약 표시를 지웠어요', 'No longer marked as booked'), { action: T('되돌리기', 'Undo'), run: back });
+  });
+}
+/** Dates of a flight or a stay. The search buttons follow what is saved here. */
+function changePart(ref) {
+  const x = part(ref), bed = ref.startsWith('stay:'); if (!x) return;
+  const d = sheet(html`<h2>${bed ? T('숙소 고치기', 'Edit stay') : T('항공편 고치기', 'Edit flight')}</h2><form class="form">
+    ${bed ? html`<label>${T('이름', 'Name')}<input name="name" value="${x.name}" required maxlength="120"></label><div class="two"><label>${T('체크인', 'Check-in')}<input type="date" name="checkin" value="${x.checkin}" required></label><label>${T('체크아웃', 'Check-out')}<input type="date" name="checkout" value="${x.checkout}" required></label></div>`
+    : html`<div class="two"><label>${T('출발 공항', 'From')}<input name="from" value="${x.from}" required maxlength="60"></label><label>${T('도착 공항', 'To')}<input name="to" value="${x.to}" required maxlength="60"></label></div><p>${T('ICN처럼 공항 코드로 적으면 검색이 정확해요.', 'Airport codes such as ICN search best.')}</p><div class="two"><label>${T('날짜', 'Date')}<input type="date" name="date" value="${x.date || ''}"></label><label>${T('시각', 'Time')}<input type="time" name="time" value="${x.time || ''}"></label></div>`}
+    <label>${T('링크', 'Link')}<input name="link" type="url" value="${x.link || ''}"></label><p class="bad" hidden></p><button class="btn main big">${T('저장', 'Save')}</button></form>`);
+  $('form', d).onsubmit = e => {
+    e.preventDefault();
+    const f = e.target, v = Object.fromEntries((bed ? ['name', 'checkin', 'checkout', 'link'] : ['from', 'to', 'date', 'time', 'link']).map(k => [k, f[k].value.trim() || undefined])), bad = m => { $('.bad', d).textContent = m; $('.bad', d).hidden = false; };
+    if (v.link && !safeUrl(v.link)) return bad(T('링크는 http로 시작해야 해요', 'Links start with http'));
+    if (bed ? !v.name : !v.from || !v.to) return bad(T('빈칸을 채워 주세요', 'Fill in the empty box'));
+    if (bed && v.checkout <= v.checkin) return bad(T('체크아웃은 체크인보다 뒤여야 해요', 'Check-out must be after check-in'));
+    M.patch(ref, v, x); d.shut(); toast(T('저장했어요', 'Saved'));
+  };
 }
 function askAi() {
   const d = sheet(html`<h2>${T('무엇을 바꿀까요?', 'What should change?')}</h2><textarea class="paste" rows="3" placeholder="${T('셋째 날을 더 느긋하게. 저녁은 해산물로.', 'Make day three slower. Seafood for dinner.')}" aria-label="${T('바꿀 내용', 'Request')}"></textarea>
@@ -398,7 +463,7 @@ function history_() {
   // Taking back the arrival of a day, a person or the trip itself would leave a hole, so those are not offered.
   const list = S.cur.log.filter(e => KIND[kindOf(e.k)] && (e.before || !['member', 'day', 'meta'].includes(kindOf(e.k)))).slice(0, 40);
   const verb = e => (!e.after ? T('지움', 'deleted') : !e.before ? T('추가', 'added') : T('고침', 'edited'));
-  const d = sheet(html`<h2>${T('바뀐 것과 되돌리기', 'Changes and undo')}</h2><p>${T('이 기기에서 본 최근 변경이에요.', 'Recent changes seen on this device.')}</p>${list.length ? html`<ul class="log">${list.map((e, i) => html`<li>${V.face(e.who, 'xs')}<span><strong>${(e.after || e.before)?.title || (e.after || e.before)?.text || (e.after || e.before)?.name || ''}</strong><small>${KIND[kindOf(e.k)]} ${verb(e)} · ${new Date(e.t).toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-GB', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small></span><button class="btn sm" data-undo="${i}">${T('되돌리기', 'Undo')}</button></li>`)}</ul>` : V.empty('undo', T('아직 바뀐 것이 없어요', 'Nothing has changed yet'))}`);
+  const d = sheet(html`<h2>${T('바뀐 것과 되돌리기', 'Changes and undo')}</h2><p>${T('이 기기에서 본 최근 변경이에요.', 'Recent changes seen on this device.')}</p>${list.length ? html`<ul class="log">${list.map((e, i) => html`<li>${V.face(e.who, 'xs')}<span><strong>${(e.after || e.before)?.title || (e.after || e.before)?.text || (e.after || e.before)?.name || ((e.after || e.before)?.from ? `${(e.after || e.before).from} → ${(e.after || e.before).to}` : '')}</strong><small>${KIND[kindOf(e.k)]} ${verb(e)} · ${new Date(e.t).toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-GB', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small></span><button class="btn sm" data-undo="${i}">${T('되돌리기', 'Undo')}</button></li>`)}</ul>` : V.empty('undo', T('아직 바뀐 것이 없어요', 'Nothing has changed yet'))}`);
   d.addEventListener('click', e => { const b = e.target.closest('[data-undo]'); if (!b) return; M.undo(list[+b.dataset.undo]); d.shut(); toast(T('되돌렸어요', 'Undone')); });
 }
 const sources = () => sheet(html`<h2>${T('참고한 자료', 'Sources')}</h2><p>${T('가격과 영업시간은 바뀔 수 있어요. 예약 전에 다시 확인하세요.', 'Prices and hours change. Check again before you book.')}</p><ul class="says">${S.trip.sources.map(s => html`<li>${safeUrl(s.url) ? html`<a href="${s.url}" target="_blank" rel="noopener noreferrer"><strong>${s.title || s.url.split('/')[2]}</strong>${s.checked ? html`<small>${T(`${fmtDate(s.checked)} 확인`, `Checked ${fmtDate(s.checked)}`)}</small>` : ''}</a>` : s.title}</li>`)}</ul>`);
@@ -474,7 +539,7 @@ function studio() {
 
 // ---------- taps ----------
 const ACTS = {
-  trips: () => { history.pushState({}, '', BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), ai: askAi, history: history_, sources, settings, studio,
+  trips: () => { history.pushState({}, '', BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), find: b => stays(null, part('booking:' + b.dataset.v)), ai: askAi, history: history_, sources, settings, studio,
   spend: () => spend(), additem: () => editItem(), paste: () => { keepDraft(); paste(); }, clip: () => fromClipboard(), again: () => { asked.set(null); keepDraft(); start(); }, record: b => record(+b.dataset.day), tick: b => tick(b.dataset.k),
   like: b => { if (!canEdit()) return; const k = `vote:${b.dataset.id}~${S.cur.me}`; if (!S.cur.me) return (greeted = false, welcome()); const on = S.cur.records.get(k)?.v; M.write(k, on ? null : { v: 1 }); },
   phase: b => { S.demoPhase = b.dataset.v; S.view = 'home'; S.day = null; morph(paint); }, lang: () => { keepDraft(); setLang(lang === 'ko' ? 'en' : 'ko'); location.reload(); },
@@ -537,7 +602,7 @@ async function route() {
   if (!opened) return;
   if (opened.fresh) asked.set(null); // the AI's answer was this link
   history.replaceState({ view: 'home' }, '');
-  if (M.ready()) { paint(); welcome(); } else waiting();
+  if (M.ready()) { paint(); welcome(); cameBack(); } else waiting();
 }
 addEventListener('hashchange', route);
 route();

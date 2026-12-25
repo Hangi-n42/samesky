@@ -30,6 +30,12 @@ To avoid public relays, run your own (for example [strfry](https://github.com/ho
 
 The person's own assistant does the research. The site has no AI inside and needs no API key. [llms.txt](../llms.txt) tells any assistant what to ask, how to compare dates, which facts need a source and how to deliver the file. `core/format.js` checks the result in the browser and in the command line with the same code; when something is wrong the site writes a note the person can paste back to the assistant.
 
+## Booking buttons
+
+`core/booking.js` builds the links for flights and stays from the plan itself, so they follow every change of date. No key, no partner code, no tracking value. A link holds the place, dates and number of people and nothing else: not the name of the stay, the budget or the trip's own link. Buttons only fill in dates on sites and within limits that were tried by hand; otherwise they open a plain web search and say so. If a site changes its address format, that file is the one to fix.
+
+"Booked" is stored on the flight or stay together with the dates it was booked for, so the site can warn when the plan moves afterwards.
+
 ## Files
 
 ```

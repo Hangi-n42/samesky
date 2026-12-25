@@ -1,0 +1,157 @@
+// Links that open a booking site with the trip's own places, dates and head count filled in. Pure functions.
+// Only addresses that were opened and seen to fill in correctly are here (December 2026). Sites change them without notice, and some
+// quietly fall back to today, two guests or one passenger when a value is missing or out of range. So anything outside
+// what was tested gets an ordinary web search instead: no filled-in dates is better than wrong ones.
+import { isDate, daysBetween } from './format.js';
+
+export const LIMIT = { ahead: 360, nights: 90, flyers: 8, guests: 16, beds: 20 };
+
+// City names people and LLMs write instead of a code. Anything else must carry its code, as llms.txt asks.
+const CODES = {
+  ICN: '인천 incheon', SEL: '서울 seoul', GMP: '김포 gimpo', PUS: '부산 김해 busan', CJU: '제주 jeju', TYO: '도쿄 tokyo', NRT: '나리타 narita', HND: '하네다 haneda',
+  OSA: '오사카 osaka', KIX: '간사이 kansai', NGO: '나고야 nagoya', FUK: '후쿠오카 fukuoka', CTS: '삿포로 신치토세 sapporo', OKA: '오키나와 나하 okinawa naha',
+  TPE: '타이베이 taipei', HKG: '홍콩 hongkong', BKK: '방콕 bangkok', SIN: '싱가포르 singapore', DAD: '다낭 danang', HAN: '하노이 hanoi', SGN: '호찌민 호치민',
+  LIS: '리스본 lisbon', OPO: '포르투 porto', LON: '런던 london', PAR: '파리 paris', ROM: '로마 rome', BCN: '바르셀로나 barcelona', MAD: '마드리드 madrid', NYC: '뉴욕',
+};
+const BY_NAME = new Map(Object.entries(CODES).flatMap(([c, names]) => names.split(' ').map(n => [n, c])));
+const CITY = [['ICN', 'GMP', 'SEL'], ['NRT', 'HND', 'TYO'], ['KIX', 'ITM', 'UKB', 'OSA'], ['LHR', 'LGW', 'STN', 'LTN', 'LCY', 'LON'], ['CDG', 'ORY', 'PAR'], ['FCO', 'CIA', 'ROM'], ['JFK', 'EWR', 'LGA', 'NYC'], ['BKK', 'DMK'], ['TPE', 'TSA']];
+const metro = c => CITY.find(l => l.includes(c))?.at(-1) || c;
+
+/** "ICN", "인천 (ICN)", "Seoul ICN" and "인천공항" -> "ICN". null when it is not certain. */
+export function airport(text) {
+  const s = String(text || '').trim();
+  if (/^[A-Z]{3}$/i.test(s)) return s.toUpperCase();
+  const inside = s.match(/[([]\s*([A-Z]{3})\s*[)\]]/);
+  if (inside) return inside[1];
+  const caps = s.match(/[A-Z]{2,}/g) || [];
+  if (caps.length === 1 && caps[0].length === 3 && !['USA', 'UAE'].includes(caps[0])) return caps[0];
+  const words = s.toLowerCase().replace(/국제공항|공항|international|airport/g, ' ').split(/[^\p{L}]+/u).filter(Boolean), codes = words.map(w => BY_NAME.get(w));
+  return codes.length && codes.every(Boolean) && new Set(codes.map(metro)).size === 1 ? codes.at(-1) : null;
+}
+
+// ---- what is booked ----
+/** What `booked` holds: the dates it was booked for. When the plan moves later, the two no longer match and the site can say so. */
+export const bookedKey = x => (x.checkin ? `${x.checkin}~${x.checkout}` : `${x.from}>${x.to}@${x.date || ''}`);
+/** 'open', 'booked' or 'moved' (booked, then the plan changed). A ticked to-do that clearly means this flight or stay counts too. */
+export function stateOf(trip, x) {
+  if (x.booked) return x.booked === bookedKey(x) ? 'booked' : 'moved';
+  return coveringOf(trip, x).some(b => b.done) ? 'booked' : 'open';
+}
+/** The to-dos that clearly stand for this flight or stay. */
+export const coveringOf = (trip, x) => (trip.bookings || []).filter(b => { const c = coveredBy(trip, b); return c.sure && partsOf(c).some(p => p.id === x.id && !p.checkin === !x.checkin); });
+export const partsOf = c => [...c.tickets.flat().flatMap(l => l.parts), ...c.stays];
+
+// ---- flights ----
+const same = (a, b) => { const x = airport(a), y = airport(b); return x && y ? metro(x) === metro(y) : String(a).trim() === String(b).trim(); };
+/**
+ * Flights as people buy them: there and back is one ticket (also when it returns from another city), hops in between are their own.
+ * Returns [[leg, …]], where a leg is { from, to, date, parts } and `parts` are the flights of the trip it covers.
+ */
+export function tickets(trip) {
+  const flights = [...(trip.flights || [])];
+  if (flights.every(f => isDate(f.date))) flights.sort((a, b) => a.date.localeCompare(b.date) || (a.time && b.time ? a.time.localeCompare(b.time) : 0));
+  const legs = [];
+  for (const f of flights) {
+    const last = legs.at(-1);
+    // A change of planes on the way: same day, or overnight with nowhere to sleep. Going straight back is not a change.
+    const gap = last && isDate(f.date) && isDate(last.till) ? daysBetween(last.till, f.date) : -1;
+    const bed = (trip.stays || []).some(s => s.checkin <= last?.till && last?.till < s.checkout);
+    if (last && same(last.to, f.from) && !same(last.from, f.to) && (gap === 0 || (gap === 1 && trip.stays?.length && !bed))) { last.to = f.to; last.till = f.date; last.parts.push(f); }
+    else legs.push({ from: f.from, to: f.to, date: f.date, till: f.date, parts: [f] });
+  }
+  const out = [];
+  for (let rest = legs; rest.length;) {
+    const [first, ...more] = rest, back = more.findIndex(l => same(l.to, first.from));
+    if (back < 0) { out.push([first]); rest = more; } else { out.push([first, more[back]]); rest = [...more.slice(0, back), ...more.slice(back + 1)]; }
+  }
+  return out;
+}
+
+const bytes = s => [...new TextEncoder().encode(s)];
+const field = (n, b) => [n << 3 | 2, b.length, ...b];
+/** Google Flights keeps a search in one packed value (`tfs`). Its other form, ?q=, makes up a return date for one-way trips. */
+function tfs(legs, people, kind) {
+  const b = legs.flatMap(l => field(3, [...field(2, bytes(l.date)), ...field(13, field(2, bytes(l.a))), ...field(14, field(2, bytes(l.b)))]));
+  for (let i = 0; i < people; i++) b.push(8 << 3, 1); // one adult each
+  b.push(9 << 3, 1, 0x98, 0x01, kind); // economy; 1 there and back, 2 one way, 3 several cities
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+const web = words => `https://www.google.com/search?q=${encodeURIComponent(words.filter(Boolean).join(' ').slice(0, 160))}`;
+const pick = (lang, ko, en) => (lang === 'ko' ? ko : en);
+
+/**
+ * How to look for one ticket: { kind, legs, people, sites: [{ name, url }], exact, why }. null when nothing is left to book.
+ * `exact: false`: a plain web search, where the person sets the dates; `why` says what was missing.
+ */
+export function findFlight(trip, ticket, { people = 1, today, lang = 'en' }) {
+  const open = ticket.filter(l => !l.parts.every(p => stateOf(trip, p) === 'booked') && !(isDate(l.date) && l.date < today));
+  if (!open.length) return null;
+  const legs = open.map(l => ({ from: l.from, to: l.to, date: l.date, a: airport(l.from), b: airport(l.to) }));
+  const [x, y] = legs, kind = !y ? 'oneway' : x.a && x.a === y.b && x.b === y.a ? 'round' : 'multi';
+  const why = legs.some(l => !isDate(l.date)) ? 'date' : legs.some(l => !l.a || !l.b || l.a === l.b) ? 'place' : legs.some(l => daysBetween(today, l.date) > LIMIT.ahead) ? 'early' : null;
+  if (why) return { kind, legs, people, exact: false, why, sites: [{ name: 'Google', url: web([...legs.map(l => `${l.from} ${l.to}`), pick(lang, '항공권', 'flights'), ...legs.map(l => l.date)]) }] };
+  // Beyond these numbers the sites silently search for fewer people, so ask for one and say so.
+  const n = people > LIMIT.flyers ? 1 : people, day = d => d.slice(2).replace(/-/g, '');
+  const sites = [{ name: pick(lang, '구글 항공권', 'Google Flights'), url: `https://www.google.com/travel/flights/search?tfs=${tfs(legs, n, { round: 1, oneway: 2, multi: 3 }[kind])}&hl=${pick(lang, 'ko', 'en')}` }];
+  if (lang === 'ko') {
+    const path = kind === 'multi' ? `d/${legs.map(l => `${l.a}/${l.date}/${l.b}`).join('/')}` : `flights/${x.a}/${x.b}/${day(x.date)}/${y ? day(y.date) + '/' : ''}`;
+    sites.push({ name: '스카이스캐너', url: `https://www.skyscanner.co.kr/transport/${path.toLowerCase()}?adultsv2=${n}` });
+  }
+  return { kind, legs, people: n, exact: true, sites };
+}
+
+// ---- places to stay ----
+const nightsOf = (trip, s) => (trip.days || []).filter(d => s.checkin <= d.date && d.date < s.checkout);
+/** The city of most nights; the later one on a tie, since the first day often starts somewhere else. */
+export function cityOf(trip, s) {
+  const count = new Map();
+  for (const d of nightsOf(trip, s)) if (d.city) count.set(d.city, (count.get(d.city) || 0) + 1);
+  return [...count].reduce((a, b) => (b[1] >= a[1] ? b : a), ['', 0])[0];
+}
+/** Where to look: the stay's own point, or the middle of what is planned in that city. */
+function spot(trip, s) {
+  if (s.place?.lat != null && s.place.lon != null) return s.place;
+  const city = cityOf(trip, s), p = nightsOf(trip, s).filter(d => d.city === city).flatMap(d => d.items || []).filter(i => i.type !== 'move' && i.place?.lat != null && i.place.lon != null).map(i => i.place);
+  const mid = k => p.map(x => x[k]).sort((a, b) => a - b)[p.length >> 1];
+  return p.length ? { lat: mid('lat'), lon: mid('lon') } : null;
+}
+/** The same for one stay. Names are not enough for the sites ("Ribeira, 포르투" opened a town in Italy), so a point on the map is needed. */
+export function findStay(trip, s, { people = 1, today, lang = 'en' }) {
+  if (stateOf(trip, s) === 'booked' || !isDate(s.checkin) || !isDate(s.checkout) || s.checkin < today) return null;
+  const nights = daysBetween(s.checkin, s.checkout), city = cityOf(trip, s) || s.place?.name || trip.destination?.name || '', at = spot(trip, s);
+  const why = daysBetween(today, s.checkout) > LIMIT.ahead ? 'early' : nights > LIMIT.nights ? 'long' : people > LIMIT.beds ? 'many' : !at ? 'place' : null;
+  if (why) return { city, people, exact: false, why, sites: [{ name: 'Google', url: web([city, pick(lang, '숙소', 'places to stay'), s.checkin, s.checkout]) }] };
+  const q = o => new URLSearchParams(o).toString(), r = v => +v.toFixed(3), lat = r(at.lat), lon = r(at.lon), high = 0.03, wide = high / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  const sites = [{ name: pick(lang, '부킹닷컴', 'Booking.com'), url: `https://www.booking.com/searchresults${pick(lang, '.ko', '')}.html?${q({ ss: city, latitude: lat, longitude: lon, dest_type: 'latlong', checkin: s.checkin, checkout: s.checkout, group_adults: people, no_rooms: 1, group_children: 0 })}` }];
+  if (people <= LIMIT.guests && Math.abs(lat) < 80 && Math.abs(lon) < 179) {
+    sites.push({ name: pick(lang, '에어비앤비', 'Airbnb'), url: `https://www.airbnb.${pick(lang, 'co.kr', 'com')}/s/${encodeURIComponent(city.replace(/[/?#]/g, ' ').trim() || 'map')}/homes?${q({ checkin: s.checkin, checkout: s.checkout, adults: people, ne_lat: r(lat + high), ne_lng: r(lon + wide), sw_lat: r(lat - high), sw_lng: r(lon - wide), search_by_map: true, zoom: 13 })}` });
+  }
+  return { city, people, exact: true, sites };
+}
+
+// ---- the to-do list: a booking is only a title, so what it stands for is read from its words ----
+const FLY = /항공권|항공편|비행기|\bflights?\b|\bair ?fares?\b|\bplane tickets?\b/i;
+const SLEEP = /숙소|숙박|호텔|료칸|호스텔|게스트하우스|에어비앤비|\b(hotels?|hostels?|ryokans?|guest ?houses?|airbnb|accommodations?|lodging|stays?|places? to stay)\b/i;
+const NOT = /식당|레스토랑|조식|석식|셔틀|픽업|주차|근처|박물관|버스|\b(restaurant|breakfast|dinner|shuttle|pick-?up|parking|transfer|museum|near|bus)\b/i;
+/** { tickets, stays, sure }: what a booking covers. `sure` is false when it could be any one of several. */
+export function coveredBy(trip, b) {
+  const title = String(b.title || ''), none = { tickets: [], stays: [], sure: false, other: true };
+  if (NOT.test(title)) return none;
+  const fly = FLY.test(title), sleep = SLEEP.test(title);
+  if (!fly && !sleep) return none;
+  const all = fly ? tickets(trip) : [], low = title.toLowerCase(), has = w => { const x = String(w || '').trim().toLowerCase(); return x.length > 1 && low.includes(x); };
+  const named = sleep ? (trip.stays || []).filter(s => has(cityOf(trip, s)) || has(s.name) || has(s.place?.name)) : [];
+  const plural = /[,&+]|모두|전부|\ball\b|\band\b|stays\b|hotels\b/i.test(title);
+  const stays = named.length ? named : sleep ? trip.stays || [] : [];
+  return { tickets: all, stays, sure: (all.length < 2 || !sleep) && (named.length > 0 || stays.length < 2 || plural), other: false };
+}
+/** Search for a booking that is neither a flight nor a bed: a train, a ticket, a table. */
+export const findOther = (trip, b, lang = 'en') => web([b.title, trip.destination?.name, pick(lang, '공식 예약', 'official booking')]);
+/** Bookings that are finished once everything they stand for is booked. */
+export function finished(trip) {
+  return (trip.bookings || []).filter(b => {
+    if (b.done) return false;
+    const parts = partsOf(coveredBy(trip, b));
+    return parts.length > 0 && parts.every(p => stateOf(trip, p) === 'booked');
+  });
+}

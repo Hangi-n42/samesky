@@ -162,6 +162,7 @@ function promptText() {
     !!d.origin && L(`- 출발: ${d.origin}`, `- Leaving from: ${d.origin}`), !!d.budget && L(`- 1인 예산: ${d.budget}`, `- Budget per person: ${d.budget}`),
     d.meals.length > 0 && L(`- 먹고 싶은 것: ${d.meals.join(', ')}`, `- Food: ${d.meals.join(', ')}`), d.activities.length > 0 && L(`- 하고 싶은 것: ${d.activities.join(', ')}`, `- Things to do: ${d.activities.join(', ')}`),
     L(`- 속도: ${d.pace}`, `- Pace: ${d.pace}`), !!d.notes && L(`- 꼭 지킬 것: ${d.notes}`, `- Must respect: ${d.notes}`), '',
+    L('항공권과 숙소 가격은 예약 사이트에서 이 날짜와 인원으로 직접 보고, 어디서 언제 봤는지 남겨 줘. 못 본 가격은 못 봤다고 분명히 써 줘.', 'Read flight and hotel prices on booking sites for these dates and this many people, and note where and when. Say clearly which prices you could not check.'),
     L('한국어로 써 줘. 다 되면 안내의 "Hand it over"대로, 내가 누르기만 하면 여행이 열리는 링크나 버튼으로 줘.', 'Write in English. When it is done, follow "Hand it over" in the guide: give me a link or a button that opens the trip with one press.'),
   ].filter(x => x !== false).join('\n');
 }

@@ -34,13 +34,14 @@ Do not pick dates by feeling. Compare several real candidates.
 
 1. List candidates across the whole window. For a window over a month, start with one candidate every 1 to 2 weeks, then look closer around the best two.
 2. Gather for each candidate:
-   - price: flights plus a typical place to stay, per person
+   - price: flights plus a place to stay, per person, read on booking pages (section 3 says where). A first pass over many candidates may use one page's monthly or daily fares. The best 2 or 3 must then be looked up with their exact dates and head count, on the same site, before you choose
    - weather: usual high, low and share of rainy days for those weeks (past averages, not a forecast)
    - crowds: school holidays, long weekends and big events at the destination and at home
    - fit: does something the group asked for only happen then (a festival, a season, opening days)?
    - days off work needed, when you know their country
 3. Weigh them: price 4, weather 3, fit 2, crowds 1.5, days off 1. Change the weights if the person said what matters most. A 3% saving does not beat a much better week.
-4. Keep 3 to 5 candidates in `dateOptions` with a score from 0 to 100, the cost and one honest sentence on why. Mark one `"chosen": true`. Its dates must equal `dates`.
+4. If you could not read real prices, do not call the dates the cheapest. Say they were chosen on weather, crowds and fit.
+5. Keep 3 to 5 candidates in `dateOptions` with a score from 0 to 100, the cost and one honest sentence on why. Mark one `"chosen": true`. Its dates must equal `dates`. The cost is "seen" only when both its flights and its stay were read for exactly those dates.
 
 With a shell and Node 22+ (no packages to install):
 
@@ -59,9 +60,70 @@ node tools/samesky.mjs rank     candidates.json
 
 These matter more than a pretty plan. People spend real money based on this file.
 
-- Every price is either `"basis": "seen"` (you read it on a page, for these dates; give `source` and `checked`) or `"basis": "estimate"`. Never present an estimate as seen. Never invent a price, a flight number, an opening hour or a link.
-- A price seen for other dates is an estimate for these dates.
+- Every price is either `"basis": "seen"` (you read it yourself on a page; give `source` and `checked`) or `"basis": "estimate"`. Never present an estimate as seen. Never invent a price, a flight number, an opening hour or a link.
+- **Flights and stays must be "seen" whenever you have any way to open a booking page.** Do not write the trip file until you have tried the pages below. An answer whose flights and stays are all estimates counts as unfinished, unless every one of those pages failed for you.
 - Costs are per person. If a price covers everyone, add `"for": "group"`.
+
+### What counts as seen
+
+For a flight or a stay, all of these:
+
+1. The page showed the exact dates and the right number of people. Read them on the page, not only in the address: sites quietly change what they cannot search.
+2. It is one real offer: this airline and departure time, or this named hotel and room.
+3. `source` is the page you read, with the dates in its address, and `checked` is today.
+4. The `note` of the flight or stay says it in words: "391,800 KRW each, 2 adults, 16 to 21 Feb, Jin Air and Jeju Air, on Kayak".
+
+For an admission, a pass, a train or a bus, the official fare on the operator's page counts as seen, for the season you travel in.
+
+An "average", a "from" price, a monthly low, a fare for other dates or a price in a search result snippet is not seen. It may support an estimate. Then name the page and what it said in the `note`.
+
+### Where to read them
+
+These addresses were opened with a real browser in December 2026 and showed the right dates and number of people. They are examples for 2 adults, 16 to 21 February 2027: put in your own. Wait until the prices have loaded.
+
+Flights, there and back:
+
+```
+https://www.google.com/travel/flights?q=Flights%20from%20ICN%20to%20FUK%20on%202027-02-16%20through%202027-02-21%20for%202%20adults&curr=KRW&hl=en
+    the price is for ALL passengers together
+https://www.kayak.com/flights/ICN-FUK/2027-02-16/2027-02-21/2adults            (kayak.co.kr for prices in KRW)
+    shows the price per person and the total
+https://air-web.myrealtrip.com/results?trip=A.ICN.A.FUK.2027-02-16%2FA.FUK.A.ICN.2027-02-21&adult=2&cabins=ECONOMY&tripType=ROUND_TRIP
+    Korean site, KRW, per person. Also lists the lowest fare for the days around yours: good for comparing dates
+```
+
+Stays:
+
+```
+https://www.booking.com/searchresults.html?ss=Fukuoka&latitude=33.59&longitude=130.41&dest_type=latlong&checkin=2027-02-16&checkout=2027-02-21&group_adults=2&no_rooms=1&group_children=0
+    the price is for the WHOLE stay and everyone. Always give latitude and longitude: a name alone can open another town
+https://www.agoda.com/search?city=16527&checkIn=2027-02-16&los=5&adults=2&rooms=1&children=0
+    the big price is per room, per NIGHT, before tax. Use the line that includes tax, times the nights (los)
+https://www.trip.com/hotels/list?city=248&checkin=2027-02-16&checkout=2027-02-21&adult=2&crn=1&children=0
+    per night, with the total for the whole stay and tax below it
+```
+
+Agoda and Trip.com need their own number for the city. About 110 cities are listed in https://raw.githubusercontent.com/Hangi-n42/samesky/main/core/cities.js (name | point | Agoda | Trip.com | …). Leave these two out for any other city.
+
+- Turn what you read into the file's form with care: this is where a right price becomes a wrong one. Check per person or for all, per night or per stay, with or without tax.
+- A fare for there and back goes on the outbound flight. Leave `cost` out on the way back and write "included in the outbound fare" in its `note`.
+- Look at two sites for the flights, and at three or more places to stay that fit the group. Skip ads, prices only for members, new customers or one credit card, and rooms that are too small.
+- Take an offer people would really choose. The lowest fare often leaves at 05:00 or has no baggage: say so if you use it.
+- Use your browser if you have one, not only text search. Most of these pages stay empty in a plain text fetch.
+- If a page asks for a login or a captcha, or refuses automated visits, leave it and try the next. Do not try to get round it.
+- Prices move within hours. Read flights and stays last, just before you write the file.
+
+### When you cannot read them
+
+Some assistants cannot open booking sites, only search text. Flights are also not on sale more than about 11 months ahead. Then:
+
+- Search for "<from> to <to> flights" and open the route page of an airline (they often list the lowest fare per month) or of a comparison site, and the hotel page of the city. Base the estimate on that, and keep `"basis": "estimate"`.
+- Start the `note` of each such flight and stay with "Price not checked", in the person's language ("가격 확인 못 함"), then why, and what the estimate rests on: "Price not checked: booking pages did not open. Korean Air's page lists 408,500 KRW as the lowest fare in February, read on 25 Dec."
+- For fares not on sale yet, put the day sales open in `bookings`.
+- Tell the person at the top of your last message that flights and stays are not confirmed prices, and that the buttons on the trip page open booking sites with their dates filled in.
+
+### Everything else
+
 - Look up opening days for every sight and restaurant that could be shut, and put them in `closed`. The checker rejects a visit on a closed day. When you know the hour a place shuts that day (for sights, the last entry), add it as `closes`: the site uses it when the group runs late. Public holidays count.
 - If you could not confirm something, say so in the item's `note`.
 - Do not book, pay, log in or enter personal details. Put each thing that must be reserved in `bookings` with a `due` date and link, most urgent first.
@@ -140,7 +202,7 @@ The site turns `flights` and `stays` into buttons that open booking sites with t
 
 Count flights once: put them in `flights`, and a flight that appears in a day has no cost there. The same goes for `stays`.
 
-With a shell, run `node tools/samesky.mjs check trip.json` and fix every ERROR and every warning you can. Without one, check by hand: valid JSON, dates consecutive, no overlaps, nothing on a closed day, travel times believable, a rate for every currency, a source for every seen price.
+With a shell, run `node tools/samesky.mjs check trip.json` and fix every ERROR and every warning you can. Without one, check by hand: valid JSON, dates consecutive, no overlaps, nothing on a closed day, travel times believable, a rate for every currency, a source for every seen price, and "Price not checked" in the note of every flight and stay that is an estimate.
 
 ## 6. Hand it over
 
@@ -173,7 +235,9 @@ TRIP
 
 C. Chat only: put the whole JSON in one ```json code block with nothing left out and no comments. Tell them, in their language: copy this answer, open https://hangi-n42.github.io/samesky/ and press "Make the trip from what I copied" ("복사한 답으로 여행 만들기" in Korean), or "I already have an answer" ("AI의 답을 이미 받았어요") if that is not there. If the file is too long for one message, plan fewer details for later days rather than splitting it.
 
-End with a short message in the person's language: the chosen dates and why, the cost per person and how much of it is estimated, what to book first and by when, and your assumptions. Do not repeat the itinerary in chat.
+End with a short message in the person's language: the chosen dates and why, what to book first and by when, and your assumptions. Do not repeat the itinerary in chat.
+
+Show the cost per person as a table with a row for flights, stay, food, transport and activities, and these columns: price, seen or estimate, where and when you read it. Under it give two sums: what you saw and what you estimated. Never give one total without saying how much of it was seen.
 
 If the site finds a problem, the person will paste back a list of paths and messages. Fix those and send the whole file again.
 

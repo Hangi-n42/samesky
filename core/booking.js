@@ -104,6 +104,10 @@ export function findFlight(trip, ticket, { people = 1, today, lang = 'en' }) {
     const path = kind === 'multi' ? `d/${legs.map(l => `${l.a}/${l.date}/${l.b}`).join('/')}` : `flights/${x.a}/${x.b}/${day(x.date)}/${y ? day(y.date) + '/' : ''}`;
     sites.push({ id: 'skyscanner', name: '스카이스캐너', url: `https://www.skyscanner.co.kr/transport/${path.toLowerCase()}?adultsv2=${n}` });
   }
+  // Naver was seen to work for a return trip between two airports, one of them abroad. Its other forms were never tried.
+  if (ko && round && ![x.a, x.b].some(c => WHOLE.has(c)) && !(KOREA.has(x.a) && KOREA.has(x.b)) && dates.every(d => daysBetween(today, d) <= LIMIT.expedia)) {
+    sites.push({ id: 'naver', name: '네이버 항공권', url: `https://flight.naver.com/flights/international/${legs.map(l => `${l.a}-${l.b}-${l.date.replace(/-/g, '')}`).join('/')}?adult=${n}&fareType=Y` });
+  }
   sites.push({ id: 'kayak', name: pick(lang, '카약', 'Kayak'), url: `https://www.kayak.${ko ? 'co.kr' : 'com'}/flights/${kind === 'multi' ? legs.map(l => `${l.a}-${l.b}/${l.date}`).join('/') : `${x.a}-${x.b}/${dates.join('/')}`}/${n}adults` });
   if (ko) {
     const code = c => `${WHOLE.has(c) ? 'C' : 'A'}.${c}`;

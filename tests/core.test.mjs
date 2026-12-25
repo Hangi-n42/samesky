@@ -220,6 +220,8 @@ test('booking links carry the plan’s own dates, places and head count, or none
   assert.match(link(url(round), 'expedia'), /trip=roundtrip&leg1=from:ICN,to:LIS,departure:2027\/6\/4TANYT&leg2=from:LIS,to:ICN,departure:2027\/6\/13TANYT&passengers=adults:3,/);
   assert.match(link(url(round, 0, { ...o, lang: 'en' }), 'expedia'), /expedia\.com.*departure:6\/4\/2027TANYT/);
   assert.match(link(url(round), 'yeogi'), /tripType=RT&.*adtCount=3&.*sCity1=ICN&eCity1=LIS&date1=20270604&sCity2=LIS&eCity2=ICN&date2=20270613$/);
+  assert.equal(link(url(round), 'naver'), 'https://flight.naver.com/flights/international/ICN-LIS-20270604/LIS-ICN-20270613?adult=3&fareType=Y');
+  for (const t of [one, jaw, { flights: [f('GMP', 'CJU', '2027-05-04'), f('CJU', 'GMP', '2027-05-07')] }, { flights: [f('SEL', 'TYO', '2027-05-04'), f('TYO', 'SEL', '2027-05-07')] }]) assert.equal(link(url(t), 'naver'), undefined, 'never tried');
   assert.match(link(url(one), 'yeogi'), /tripType=OW&.*date1=20270604$/);
   assert.deepEqual(['trip', 'yeogi'].map(id => link(url(jaw), id)), [undefined, undefined], 'they turn several cities into another trip');
   assert.equal(link(url({ flights: [f('ICN', 'LIS', '2027-11-10')] }), 'expedia'), undefined, 'it moves far dates');

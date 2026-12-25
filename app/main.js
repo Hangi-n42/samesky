@@ -430,10 +430,19 @@ function stays(id, todo) {
   const d = sheet(html`<h2>${id ? part('stay:' + id).name : todo ? todo.title : T('항공과 숙소', 'Flights and stays')}</h2><div id="list" class="deals"></div><p class="fine">${T('인원은 모두 어른으로 찾아요. 가격과 조건은 예약 사이트에서 확인하세요.', 'Everyone is searched as an adult. Check price and terms on the booking site.')}</p>`);
   live(d, body);
   d.addEventListener('click', e => {
-    const b = e.target.closest('[data-book],[data-change]'); if (!b) return;
+    const b = e.target.closest('[data-book],[data-change],[data-sites]'); if (!b) return;
+    if (b.dataset.sites) return where(b.dataset.sites);
     if (b.dataset.change) return changePart(b.dataset.change);
     const list = b.dataset.book.split(' '), on = b.getAttribute('aria-pressed') !== 'true';
     const back = mark(list, on); toast(on ? T('예약함으로 표시했어요', 'Marked as booked') : T('예약 표시를 지웠어요', 'No longer marked as booked'), { action: T('되돌리기', 'Undo'), run: back });
+  });
+}
+/** All booking sites for one ticket or stay. The one picked here gets a button of its own next time. */
+function where(ref) {
+  const d = sheet(html`<h2>${T('어디서 찾을까요?', 'Where to look?')}</h2><div class="sites">${V.siteList(ref)}</div>`);
+  d.addEventListener('click', e => {
+    const a = e.target.closest('[data-site]'); if (!a) return;
+    V.usual.set(...a.dataset.site.split(':')); lists.forEach(l => l.fill()); setTimeout(d.shut, 300);
   });
 }
 /** Dates of a flight or a stay. The search buttons follow what is saved here. */

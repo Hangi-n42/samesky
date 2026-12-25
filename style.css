@@ -93,9 +93,10 @@ a { color: inherit; } :focus-visible { outline: 3px solid var(--coral); outline-
 .viewer { display: grid; gap: 10px; margin: -4px -4px 14px; } .viewer img { width: 100%; border-radius: 20px; object-fit: cover; background: var(--fill); }
 
 /* more */
-.rows button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 58px; } .rows li + li { border-top: 1px solid var(--line); } .rows span { flex: 1; display: grid; } .rows .i:first-child { color: var(--coral); } .rows .i:last-child { width: 17px; color: var(--soft); }
+.rows button, .rows a { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 58px; } .rows li + li { border-top: 1px solid var(--line); } .rows span { flex: 1; display: grid; } .rows .i:first-child { color: var(--coral); } .rows .i:last-child { width: 17px; color: var(--soft); }
 
 /* sheets */
+.sites, .sites section { display: grid; gap: 4px; } .sites section { margin-top: 18px; } .sites small { color: var(--soft); font-size: 14px; line-height: 1.45; } .sites a { color: var(--ink); text-decoration: none; justify-content: space-between; font-size: 17px; } .sites a .i { width: 17px; color: var(--soft); }
 .sheet { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: calc(100dvh - 40px); background: var(--paper); color: var(--ink); border-radius: 34px 34px 0 0; overflow: hidden auto; overscroll-behavior: contain; box-shadow: 0 -14px 50px rgba(16,20,60,.3); } .sheet[open]:not(.still) { animation: rise .5s var(--ease); } .sheet.out { animation: sink .18s ease-in forwards; } @keyframes rise { from { transform: translateY(60%); } } @keyframes sink { to { transform: translateY(100%); } }
 .sheet::backdrop { background: rgba(12,14,44,.46); animation: fade .3s; } @keyframes fade { from { opacity: 0; } } @media (min-width: 700px) { .sheet { margin: auto; border-radius: 34px; } }
 .sheet-in { padding: 26px 22px calc(26px + env(safe-area-inset-bottom)); display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); } .close { position: sticky; top: 14px; justify-self: end; margin: -6px -4px -50px 0; z-index: 3; }

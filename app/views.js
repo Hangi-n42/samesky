@@ -93,6 +93,8 @@ const forSearch = () => { const a = today(), b = now().date; return { people: pe
 export const refs = (kind, list) => list.map(x => `${kind}:${x.id}`).join(' ');
 /** A link that leaves for a booking site. `ref`: what to ask about when the person comes back. */
 const leave = (url, ref, cls, label) => html`<a class="${cls}" href="${url}" data-out="${ref}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+/** The site someone last picked from the full list, kept on this device: it takes the second button from then on. */
+export const usual = { get: kind => { try { return localStorage.getItem('site:' + kind); } catch { return null; } }, set: (kind, id) => { try { localStorage.setItem('site:' + kind, id); } catch { /* private window */ } } };
 const heads = n => T(`${n}명`, n === 1 ? '1 person' : `${n} people`);
 const WHY = {
   date: T('날짜가 정해지지 않아 일반 검색으로 열려요.', 'No date yet, so this opens a plain search.'),
@@ -104,19 +106,33 @@ const WHY = {
 /** The buttons under one ticket or one stay: look for it, say it is booked, open what the AI found. */
 function finder({ found, ref, label, when, list, extra }) {
   const states = list.map(x => stateOf(S.trip, x)), booked = states.every(s => s === 'booked'), moved = states.includes('moved');
-  const links = [...new Set(list.map(x => safeUrl(x.link)).filter(Boolean))], [first, second] = found?.sites || [];
+  const links = [...new Set(list.map(x => safeUrl(x.link)).filter(Boolean))], sites = found?.sites || [], first = sites[0], mine = usual.get(ref.split(':')[0]), second = sites.slice(1).find(x => x.id === mine) || sites[1];
   return html`<div class="find">${moved ? html`<p class="hot">${T('예약한 뒤 계획이 바뀌었어요. 예약한 날짜를 확인해 주세요.', 'The plan changed after this was booked. Check the dates on your booking.')}</p>` : ''}
     ${found ? html`<div class="${second ? 'duo' : 'solo'}">${leave(first.url, ref, 'btn main', label)}${second ? leave(second.url, ref, 'btn', second.name) : ''}</div>
       <small>${found.exact ? T(`${first.name}에서 ${when}, ${heads(found.people)}으로 열려요.`, `Opens ${first.name} for ${when}, ${heads(found.people)}.`) : WHY[found.why]}${found.exact && found.people < people() ? T(' 인원이 많아 1명 가격으로 찾아요.', ' A large group, so it looks up the price for one.') : ''}</small>` : ''}
     <div class="chips">${canEdit() ? html`<button class="chip" data-book="${ref}" aria-pressed="${String(booked)}">${icon('check')}${booked ? T('예약함', 'Booked') : T('예약했어요', 'I booked it')}</button>` : booked ? html`<span class="chip">${icon('check')}${T('예약함', 'Booked')}</span>` : ''}
+      ${sites.length > 2 ? html`<button class="chip" data-sites="${ref}">${icon('more')}${T(`다른 사이트 ${sites.length - 2}곳`, `${sites.length - 2} more sites`)}</button>` : ''}
       ${links.map(u => leave(u, booked ? '' : ref, 'chip', html`${icon('link')}${T('AI가 준 링크', 'Link from your AI')}`))}${extra || ''}</div></div>`;
 }
+/** Every site for one ticket or stay, sorted by how they differ, so that nobody has to know them all. */
+export function siteList(ref) {
+  const refs = ref.split(' '), stay = ref.startsWith('stay:') && S.trip.stays.find(s => 'stay:' + s.id === ref), o = forSearch();
+  const found = stay ? findStay(S.trip, stay, o) : findFlight(S.trip, tickets(S.trip).find(t => t.some(l => l.parts.some(f => refs.includes('flight:' + f.id)))) || [], o);
+  if (!found?.exact) return '';
+  const kind = stay ? 'stay' : 'flight', when = stay ? fmtRange(stay.checkin, stay.checkout) : ticketDates(found);
+  const group = (title, note, list) => (list.length ? html`<section><h3>${title}</h3><small>${note}</small><ul class="rows">${list.map(x => html`<li><a href="${x.url}" data-out="${ref}" data-site="${kind}:${x.id}" target="_blank" rel="noopener noreferrer"><strong>${x.name}</strong>${icon('next')}</a></li>`)}</ul></section>` : '');
+  const yes = found.sites.filter(x => (stay ? x.near : !x.book)), no = found.sites.filter(x => !yes.includes(x));
+  return html`<p>${T(`모두 ${when}, ${heads(found.people)}으로 채워서 열어요.`, `Each opens with ${when} and ${heads(found.people)} filled in.`)}</p>
+    ${stay ? html`${group(T('숙소 위치 근처만', 'Near this place'), T('지도에서 정한 곳 둘레만 보여 줘요.', 'Shows only what is around the point on your map.'), yes)}${group(T('도시 전체', 'The whole city'), T(`${found.area || '도시'} 전체에서 골라요.`, `Choose from all of ${found.area || 'the city'}.`), no)}`
+      : html`${group(T('가격 비교', 'Compare prices'), T('여러 판매처를 한 번에 보고, 고른 곳으로 넘어가요.', 'See many sellers at once, then continue to the one you pick.'), yes)}${group(T('바로 예약', 'Book directly'), T('그 사이트에서 예약까지 끝내요.', 'Search and book on the same site.'), no)}`}`;
+}
 const KIND = { round: T('왕복', 'round trip'), oneway: T('편도', 'one way'), multi: T('다구간', 'multi-city') };
+const ticketDates = ({ kind, legs }) => `${KIND[kind]} ${legs.length > 1 ? fmtRange(legs[0].date, legs.at(-1).date) : fmtDate(legs[0].date)}`;
 const pencil = (kind, x) => (canEdit() ? html`<button class="round" data-change="${kind}:${x.id}" aria-label="${T('고치기', 'Edit')}">${icon('edit')}</button>` : '');
 export function ticketCard(ticket, note) {
-  const list = ticket.flatMap(l => l.parts), found = findFlight(S.trip, ticket, forSearch()), legs = found?.legs;
+  const list = ticket.flatMap(l => l.parts), found = findFlight(S.trip, ticket, forSearch());
   return html`<section class="deal">${list.map(f => html`<div class="placebox">${icon('flight')}<span><strong>${f.from} → ${f.to}</strong><small>${f.date ? fmtDate(f.date) : ''}${f.time ? ` ${f.time}` : ''}${f.note ? `${f.date ? ' · ' : ''}${f.note}` : ''}</small>${f.cost ? html`<small><b>${costText(f.cost)}</b> · ${note(f.cost)}</small>` : ''}</span>${pencil('flight', f)}</div>`)}
-    ${finder({ found, ref: refs('flight', list), label: T('항공권 찾기', 'Find flights'), when: found?.exact ? `${KIND[found.kind]} ${legs.length > 1 ? fmtRange(legs[0].date, legs.at(-1).date) : fmtDate(legs[0].date)}` : '', list })}</section>`;
+    ${finder({ found, ref: refs('flight', list), label: T('항공권 찾기', 'Find flights'), when: found?.exact ? ticketDates(found) : '', list })}</section>`;
 }
 export function stayCard(s, note, alone) {
   return html`<section class="deal"><div class="placebox">${icon('stay')}<span>${alone ? '' : html`<strong>${s.name}</strong>`}<small>${fmtRange(s.checkin, s.checkout)}</small>${s.note ? html`<small>${s.note}</small>` : ''}${s.cost ? html`<small><b>${costText(s.cost)}</b> · ${note(s.cost)}</small>` : ''}</span>${pencil('stay', s)}</div>

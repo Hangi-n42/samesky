@@ -3,8 +3,9 @@
 // quietly fall back to today, two guests or one passenger when a value is missing or out of range. So anything outside
 // what was tested gets an ordinary web search instead: no filled-in dates is better than wrong ones.
 import { isDate, daysBetween } from './format.js';
+import { nearCity } from './cities.js';
 
-export const LIMIT = { ahead: 360, nights: 90, flyers: 8, guests: 16, beds: 20 };
+export const LIMIT = { ahead: 360, nights: 90, flyers: 8, guests: 16, beds: 20, city: { nights: 27, guests: 8 }, expedia: 290 };
 
 // City names people and LLMs write instead of a code. Anything else must carry its code, as llms.txt asks.
 const CODES = {
@@ -76,11 +77,15 @@ function tfs(legs, people, kind) {
   b.push(9 << 3, 1, 0x98, 0x01, kind); // economy; 1 there and back, 2 one way, 3 several cities
   return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+// Codes that stand for a whole city. Myrealtrip has to be told which kind it gets.
+const WHOLE = new Set('SEL TYO OSA SPK BJS LON PAR ROM MIL STO NYC WAS CHI'.split(' '));
+const KOREA = new Set('SEL ICN GMP PUS CJU TAE KWJ CJJ RSU USN KUV HIN KPO WJU YNY MWX'.split(' '));
 const web = words => `https://www.google.com/search?q=${encodeURIComponent(words.filter(Boolean).join(' ').slice(0, 160))}`;
+const q = o => new URLSearchParams(o).toString();
 const pick = (lang, ko, en) => (lang === 'ko' ? ko : en);
 
 /**
- * How to look for one ticket: { kind, legs, people, sites: [{ name, url }], exact, why }. null when nothing is left to book.
+ * How to look for one ticket: { kind, legs, people, sites: [{ id, name, url }], exact, why }. null when nothing is left to book.
  * `exact: false`: a plain web search, where the person sets the dates; `why` says what was missing.
  */
 export function findFlight(trip, ticket, { people = 1, today, lang = 'en' }) {
@@ -92,10 +97,28 @@ export function findFlight(trip, ticket, { people = 1, today, lang = 'en' }) {
   if (why) return { kind, legs, people, exact: false, why, sites: [{ name: 'Google', url: web([...legs.map(l => `${l.from} ${l.to}`), pick(lang, '항공권', 'flights'), ...legs.map(l => l.date)]) }] };
   // Beyond these numbers the sites silently search for fewer people, so ask for one and say so.
   const n = people > LIMIT.flyers ? 1 : people, day = d => d.slice(2).replace(/-/g, '');
-  const sites = [{ name: pick(lang, '구글 항공권', 'Google Flights'), url: `https://www.google.com/travel/flights/search?tfs=${tfs(legs, n, { round: 1, oneway: 2, multi: 3 }[kind])}&hl=${pick(lang, 'ko', 'en')}` }];
-  if (lang === 'ko') {
+  const ko = lang === 'ko', round = kind === 'round', dates = legs.map(l => l.date), at = ko ? 'kr' : 'www';
+  // `book`: sells the ticket itself. The others compare prices and send people on.
+  const sites = [{ id: 'google', name: pick(lang, '구글 항공권', 'Google Flights'), url: `https://www.google.com/travel/flights/search?tfs=${tfs(legs, n, { round: 1, oneway: 2, multi: 3 }[kind])}&hl=${pick(lang, 'ko', 'en')}` }];
+  if (ko) {
     const path = kind === 'multi' ? `d/${legs.map(l => `${l.a}/${l.date}/${l.b}`).join('/')}` : `flights/${x.a}/${x.b}/${day(x.date)}/${y ? day(y.date) + '/' : ''}`;
-    sites.push({ name: '스카이스캐너', url: `https://www.skyscanner.co.kr/transport/${path.toLowerCase()}?adultsv2=${n}` });
+    sites.push({ id: 'skyscanner', name: '스카이스캐너', url: `https://www.skyscanner.co.kr/transport/${path.toLowerCase()}?adultsv2=${n}` });
+  }
+  sites.push({ id: 'kayak', name: pick(lang, '카약', 'Kayak'), url: `https://www.kayak.${ko ? 'co.kr' : 'com'}/flights/${kind === 'multi' ? legs.map(l => `${l.a}-${l.b}/${l.date}`).join('/') : `${x.a}-${x.b}/${dates.join('/')}`}/${n}adults` });
+  if (ko) {
+    const code = c => `${WHOLE.has(c) ? 'C' : 'A'}.${c}`;
+    sites.push({ id: 'myrealtrip', book: true, name: '마이리얼트립', url: `https://air-web.myrealtrip.com/results?${q({ trip: legs.map(l => `${code(l.a)}.${code(l.b)}.${l.date}`).join('/'), adult: n, cabins: 'ECONOMY', tripType: { round: 'ROUND_TRIP', oneway: 'ONE_WAY', multi: 'MULTI_CITY' }[kind] })}` });
+  }
+  // Trip.com and Yeogi turn a trip over several cities into another one without saying so.
+  if (kind !== 'multi') sites.push({ id: 'trip', book: true, name: pick(lang, '트립닷컴', 'Trip.com'), url: `https://${at}.trip.com/flights/showfarefirst?${q({ dcity: x.a.toLowerCase(), acity: x.b.toLowerCase(), ddate: x.date, ...(round ? { rdate: y.date } : {}), triptype: round ? 'rt' : 'ow', class: 'y', quantity: n, ...(ko ? { locale: 'ko-KR', curr: 'KRW' } : {}) })}` });
+  // Expedia moves a return more than about eleven months away to another day.
+  if (dates.every(d => daysBetween(today, d) <= LIMIT.expedia)) {
+    const when = d => { const [yy, m, dd] = d.split('-').map(Number); return ko ? `${yy}/${m}/${dd}` : `${m}/${dd}/${yy}`; };
+    sites.push({ id: 'expedia', book: true, name: pick(lang, '익스피디아', 'Expedia'), url: `https://www.expedia.${ko ? 'co.kr' : 'com'}/Flights-Search?mode=search&trip=${{ round: 'roundtrip', oneway: 'oneway', multi: 'multi' }[kind]}&${legs.map((l, i) => `leg${i + 1}=from:${l.a},to:${l.b},departure:${when(l.date)}TANYT`).join('&')}&passengers=adults:${n},children:0,infantinlap:N&options=cabinclass:economy` });
+  }
+  if (ko && kind !== 'multi' && !(KOREA.has(x.a) && KOREA.has(x.b))) {
+    const compact = d => d.replace(/-/g, '');
+    sites.push({ id: 'yeogi', book: true, name: '여기어때', url: `https://www.yeogi.com/flight/international/srp?${q({ tripType: round ? 'RT' : 'OW', seatGrade: 'Y', adtCount: n, chdCount: 0, infCount: 0, sCity1: x.a, eCity1: x.b, date1: compact(x.date), ...(round ? { sCity2: y.a, eCity2: y.b, date2: compact(y.date) } : {}) })}` });
   }
   return { kind, legs, people: n, exact: true, sites };
 }
@@ -121,12 +144,20 @@ export function findStay(trip, s, { people = 1, today, lang = 'en' }) {
   const nights = daysBetween(s.checkin, s.checkout), city = cityOf(trip, s) || s.place?.name || trip.destination?.name || '', at = spot(trip, s);
   const why = daysBetween(today, s.checkout) > LIMIT.ahead ? 'early' : nights > LIMIT.nights ? 'long' : people > LIMIT.beds ? 'many' : !at ? 'place' : null;
   if (why) return { city, people, exact: false, why, sites: [{ name: 'Google', url: web([city, pick(lang, '숙소', 'places to stay'), s.checkin, s.checkout]) }] };
-  const q = o => new URLSearchParams(o).toString(), r = v => +v.toFixed(3), lat = r(at.lat), lon = r(at.lon), high = 0.03, wide = high / Math.max(0.2, Math.cos(lat * Math.PI / 180));
-  const sites = [{ name: pick(lang, '부킹닷컴', 'Booking.com'), url: `https://www.booking.com/searchresults${pick(lang, '.ko', '')}.html?${q({ ss: city, latitude: lat, longitude: lon, dest_type: 'latlong', checkin: s.checkin, checkout: s.checkout, group_adults: people, no_rooms: 1, group_children: 0 })}` }];
+  const r = v => +v.toFixed(3), lat = r(at.lat), lon = r(at.lon), high = 0.03, wide = high / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  const sites = [{ id: 'booking', near: true, name: pick(lang, '부킹닷컴', 'Booking.com'), url: `https://www.booking.com/searchresults${pick(lang, '.ko', '')}.html?${q({ ss: city, latitude: lat, longitude: lon, dest_type: 'latlong', checkin: s.checkin, checkout: s.checkout, group_adults: people, no_rooms: 1, group_children: 0 })}` }];
   if (people <= LIMIT.guests && Math.abs(lat) < 80 && Math.abs(lon) < 179) {
-    sites.push({ name: pick(lang, '에어비앤비', 'Airbnb'), url: `https://www.airbnb.${pick(lang, 'co.kr', 'com')}/s/${encodeURIComponent(city.replace(/[/?#]/g, ' ').trim() || 'map')}/homes?${q({ checkin: s.checkin, checkout: s.checkout, adults: people, ne_lat: r(lat + high), ne_lng: r(lon + wide), sw_lat: r(lat - high), sw_lng: r(lon - wide), search_by_map: true, zoom: 13 })}` });
+    sites.push({ id: 'airbnb', near: true, name: pick(lang, '에어비앤비', 'Airbnb'), url: `https://www.airbnb.${pick(lang, 'co.kr', 'com')}/s/${encodeURIComponent(city.replace(/[/?#]/g, ' ').trim() || 'map')}/homes?${q({ checkin: s.checkin, checkout: s.checkout, adults: people, ne_lat: r(lat + high), ne_lng: r(lon + wide), sw_lat: r(lat - high), sw_lng: r(lon - wide), search_by_map: true, zoom: 13 })}` });
   }
-  return { city, people, exact: true, sites };
+  // These open a whole city, by their own number for it.
+  const c = nearCity(at), ko = lang === 'ko', dates = { checkIn: s.checkin, checkOut: s.checkout };
+  if (c && nights <= LIMIT.city.nights && people <= LIMIT.city.guests) {
+    sites.push({ id: 'agoda', name: pick(lang, '아고다', 'Agoda'), url: `https://www.agoda.com/${ko ? 'ko-kr/' : ''}search?${q({ city: c.agoda, checkIn: s.checkin, los: nights, adults: people, rooms: 1, children: 0 })}` });
+    if (c.trip) sites.push({ id: 'trip', name: pick(lang, '트립닷컴', 'Trip.com'), url: `https://${ko ? 'kr' : 'www'}.trip.com/hotels/list?${q({ city: c.trip, checkin: s.checkin, checkout: s.checkout, adult: people, crn: 1, children: 0, ...(ko ? { locale: 'ko-KR', curr: 'KRW' } : {}) })}` });
+    if (ko) sites.push({ id: 'myrealtrip', name: '마이리얼트립', url: `https://accommodation.myrealtrip.com/union/products?${q({ keyword: c.name, ...dates, adultCount: people, childCount: 0, isDomestic: c.korea, roomCount: 1 })}` },
+      { id: 'yeogi', name: '여기어때', url: `https://www.yeogi.com/${c.korea ? `domestic-accommodations?${q({ keyword: c.name, ...dates, personal: people })}` : `overseas-accommodations?${q({ searchType: 'CITY', cityId: c.yeogi, ...dates, personal: people, adults: people, rooms: 1 })}`}` });
+  }
+  return { city, area: (ko && c?.name) || city, people, exact: true, sites };
 }
 
 // ---- the to-do list: a booking is only a title, so what it stands for is read from its words ----

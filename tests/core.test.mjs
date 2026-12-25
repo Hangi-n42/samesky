@@ -211,6 +211,20 @@ test('booking links carry the plan’s own dates, places and head count, or none
   assert.match(url(jaw).sites[0].url, /tfs=GhoSCjIwMjctMDYtMDRqBRIDSUNOcgUSA0xJUxoaEgoyMDI3LTA2LTEzagUSA09QT3IFEgNJQ05AAUABQAFIAZgBAw&/);
   assert.equal(url(jaw).sites[1].url, 'https://www.skyscanner.co.kr/transport/d/icn/2027-06-04/lis/opo/2027-06-13/icn?adultsv2=3');
 
+  // The other sites, as they were opened by hand.
+  const link = (found, id) => found.sites.find(x => x.id === id)?.url, one = { flights: [f('ICN', 'LIS', '2027-06-04')] };
+  assert.equal(link(url(round), 'kayak'), 'https://www.kayak.co.kr/flights/ICN-LIS/2027-06-04/2027-06-13/3adults');
+  assert.equal(link(url(jaw), 'kayak'), 'https://www.kayak.co.kr/flights/ICN-LIS/2027-06-04/OPO-ICN/2027-06-13/3adults');
+  assert.equal(link(url(round), 'myrealtrip'), 'https://air-web.myrealtrip.com/results?trip=A.ICN.A.LIS.2027-06-04%2FA.LIS.A.ICN.2027-06-13&adult=3&cabins=ECONOMY&tripType=ROUND_TRIP');
+  assert.equal(link(url(round), 'trip'), 'https://kr.trip.com/flights/showfarefirst?dcity=icn&acity=lis&ddate=2027-06-04&rdate=2027-06-13&triptype=rt&class=y&quantity=3&locale=ko-KR&curr=KRW');
+  assert.match(link(url(round), 'expedia'), /trip=roundtrip&leg1=from:ICN,to:LIS,departure:2027\/6\/4TANYT&leg2=from:LIS,to:ICN,departure:2027\/6\/13TANYT&passengers=adults:3,/);
+  assert.match(link(url(round, 0, { ...o, lang: 'en' }), 'expedia'), /expedia\.com.*departure:6\/4\/2027TANYT/);
+  assert.match(link(url(round), 'yeogi'), /tripType=RT&.*adtCount=3&.*sCity1=ICN&eCity1=LIS&date1=20270604&sCity2=LIS&eCity2=ICN&date2=20270613$/);
+  assert.match(link(url(one), 'yeogi'), /tripType=OW&.*date1=20270604$/);
+  assert.deepEqual(['trip', 'yeogi'].map(id => link(url(jaw), id)), [undefined, undefined], 'they turn several cities into another trip');
+  assert.equal(link(url({ flights: [f('ICN', 'LIS', '2027-11-10')] }), 'expedia'), undefined, 'it moves far dates');
+  assert.equal(link(url({ flights: [f('GMP', 'CJU', '2027-05-04')] }), 'yeogi'), undefined, 'no flights inside Korea there');
+
   assert.deepEqual(way({ flights: [f('ICN', 'BKK', '2027-06-04'), f('BKK', 'HAN', '2027-06-10'), f('HAN', 'SGN', '2027-06-15'), f('SGN', 'ICN', '2027-06-20')] }), ['ICN-BKK+SGN-ICN', 'BKK-HAN', 'HAN-SGN']);
   assert.deepEqual(way({ flights: [f('ICN', 'DOH', '2027-06-04'), f('DOH', 'LIS', '2027-06-04'), f('LIS', 'ICN', '2027-06-13')] }), ['ICN-LIS+LIS-ICN'], 'a change of planes is one leg');
   assert.deepEqual(way({ flights: [f('ICN', 'NRT', '2027-06-04'), f('NRT', 'ICN', '2027-06-04')] }), ['ICN-NRT+NRT-ICN'], 'a day trip is not a change of planes');
@@ -229,6 +243,16 @@ test('booking links carry the plan’s own dates, places and head count, or none
     bookings: [{ id: 'b1', title: '포르투 숙소' }, { id: 'b2', title: '축제날 숙소' }, { id: 'b3', title: '호텔 근처 식당' }], flights: [] };
   const got = findStay(trip, trip.stays[0], o), q = new URL(got.sites[0].url).searchParams;
   assert.deepEqual(['ss', 'latitude', 'longitude', 'checkin', 'checkout', 'group_adults'].map(k => q.get(k)), ['포르투', '41.141', '-8.613', '2027-06-09', '2027-06-12', '3']);
+  assert.equal(link(got, 'agoda'), 'https://www.agoda.com/ko-kr/search?city=8738&checkIn=2027-06-09&los=3&adults=3&rooms=1&children=0');
+  assert.equal(link(got, 'trip'), 'https://kr.trip.com/hotels/list?city=826&checkin=2027-06-09&checkout=2027-06-12&adult=3&crn=1&children=0&locale=ko-KR&curr=KRW');
+  assert.match(link(got, 'yeogi'), /overseas-accommodations\?searchType=CITY&cityId=2686&checkIn=2027-06-09&checkOut=2027-06-12&personal=3&adults=3&rooms=1$/);
+  assert.match(decodeURIComponent(link(got, 'myrealtrip')), /keyword=포르투&checkIn=2027-06-09&checkOut=2027-06-12&adultCount=3&childCount=0&isDomestic=false/);
+  const other = (lat, lon, x = o) => findStay(trip, stay('x', '2027-06-09', '2027-06-12', { name: 'x', lat, lon }), x).sites.map(s => s.id);
+  assert.deepEqual(other(41.5, -7.5), ['booking', 'airbnb'], 'no listed city near');
+  assert.deepEqual(other(41.14, -8.61, { ...o, people: 9 }), ['booking', 'airbnb']);
+  assert.deepEqual(other(41.14, -8.61, { ...o, lang: 'en' }), ['booking', 'airbnb', 'agoda', 'trip']);
+  const { CITIES, nearCity } = await import('../core/cities.js');
+  for (const c of CITIES) { assert.ok(/^\d+$/.test(c.agoda) && /^\d*$/.test(c.trip) && (c.korea || /^\d+$/.test(c.yeogi)) && Math.abs(c.lat) < 70 && Math.abs(c.lon) < 180, c.name); assert.equal(nearCity(c).name, c.name); }
   assert.ok(got.sites.every(s => !decodeURIComponent(s.url).includes('민트')), 'the name of a stay is not sent');
   assert.equal(new URL(findStay(trip, trip.stays[1], o).sites[0].url).searchParams.get('latitude'), '38.7', 'falls back to what is planned nearby');
   assert.equal(findStay({ ...trip, days: [] }, trip.stays[1], o).why, 'place');

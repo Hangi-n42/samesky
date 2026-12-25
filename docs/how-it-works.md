@@ -34,6 +34,10 @@ The person's own assistant does the research. The site has no AI inside and need
 
 `core/booking.js` builds the links for flights and stays from the plan itself, so they follow every change of date. No key, no partner code, no tracking value. A link holds the place, dates and number of people and nothing else: not the name of the stay, the budget or the trip's own link. Buttons only fill in dates on sites and within limits that were tried by hand; otherwise they open a plain web search and say so. If a site changes its address format, that file is the one to fix.
 
+Agoda, Trip.com and Yeogi only open a city by their own number for it. `core/cities.js` holds those numbers with a point for each city; a stay is matched to the nearest one, and the button is left out when none is close. Each site keeps its own limits: a trip over several cities is not offered to sites that quietly turn it into something else. The first two sites get buttons, the rest wait behind "more sites", and the one picked there takes the second button on that device.
+
+Left out because they did not fill in correctly when tried (December 2026): NOL (head count), Hotels.com and Expedia for stays (the search box shows other dates), Google Hotels (dates), Kayak for stays (blank page on repeat visits). Naver Flights could not be tried by the tool that did the checking.
+
 "Booked" is stored on the flight or stay together with the dates it was booked for, so the site can warn when the plan moves afterwards.
 
 ## Files

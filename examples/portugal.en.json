@@ -37,7 +37,7 @@
    "end": "2027-04-25",
    "score": 75,
    "cost": {
-    "amount": 3650000,
+    "amount": 2810000,
     "currency": "KRW",
     "basis": "estimate"
    },
@@ -53,7 +53,7 @@
    "end": "2027-05-16",
    "score": 80,
    "cost": {
-    "amount": 3720000,
+    "amount": 2880000,
     "currency": "KRW",
     "basis": "estimate"
    },
@@ -70,7 +70,7 @@
    "score": 86,
    "chosen": true,
    "cost": {
-    "amount": 3770000,
+    "amount": 2930000,
     "currency": "KRW",
     "basis": "estimate"
    },
@@ -86,7 +86,7 @@
    "end": "2027-06-27",
    "score": 75,
    "cost": {
-    "amount": 4000000,
+    "amount": 3160000,
     "currency": "KRW",
     "basis": "estimate"
    },

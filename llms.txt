@@ -34,14 +34,33 @@ Do not pick dates by feeling. Compare several real candidates.
 
 1. List candidates across the whole window. For a window over a month, start with one candidate every 1 to 2 weeks, then look closer around the best two.
 2. Gather for each candidate:
-   - price: flights plus a place to stay, per person, read on booking pages (section 3 says where). A first pass over many candidates may use one page's monthly or daily fares. The best 2 or 3 must then be looked up with their exact dates and head count, on the same site, before you choose
+   - price: flights plus a place to stay, per person, read on booking pages (section 3 says where). A first pass over many candidates may use one page's monthly or daily fares. The best 2 or 3 must then be looked up with their exact dates and head count, on the same site and with a stay of the same class (see "A fair price comparison"), before you choose
    - weather: usual high, low and share of rainy days for those weeks (past averages, not a forecast)
    - crowds: school holidays, long weekends and big events at the destination and at home
    - fit: does something the group asked for only happen then (a festival, a season, opening days)?
    - days off work needed, when you know their country
 3. Weigh them: price 4, weather 3, fit 2, crowds 1.5, days off 1. Change the weights if the person said what matters most. A 3% saving does not beat a much better week.
 4. If you could not read real prices, do not call the dates the cheapest. Say they were chosen on weather, crowds and fit.
-5. Keep 3 to 5 candidates in `dateOptions` with a score from 0 to 100, the cost and one honest sentence on why. Mark one `"chosen": true`. Its dates must equal `dates`. The cost is "seen" only when both its flights and its stay were read for exactly those dates.
+5. Keep 3 to 5 candidates in `dateOptions` with a score from 0 to 100, the cost and an honest `why` in one or two short sentences. Mark one `"chosen": true`. Its dates must equal `dates`.
+
+### A fair price comparison
+
+Only the dates may differ between candidates. A dearer hotel in one of them makes good dates look expensive.
+
+- First fix what you compare: one area, one class (stars, or type and review score), one room type for this group, and the same kind of fare. Use it for every candidate.
+- Best: the same hotel and room for every candidate. If it costs more on some dates, that is a real difference and counts.
+- If that hotel is full or not shown for one candidate, do not put in whatever is left. Take three hotels in the same area with the same stars and room type and review scores within about 0.5, and use the middle price. Do this for every candidate, not only for the one with the gap.
+- The hotel you put in `stays` is the one you compared with, or one of those three. For a trip with several cities, do this city by city.
+- When stays differ by more than about 25% between candidates, stop and find out why: the dates (a festival, a weekend, a holiday) or the hotel? If it is the hotel, do it again.
+- If you find nothing comparable for a candidate, leave its `cost` out, do not lower its score for price, and say so in `why`, with the flight price you saw. Never choose or reject dates on a comparison like that without telling the person.
+- Say in `why` what the stay was: "same hotel as the others" or "middle of three 3-star twins in Sakae".
+
+`cost` in `dateOptions` is the flights plus the stay, per person, and nothing else: no food, no local transport. That way it can be read rather than guessed, and all candidates count the same things.
+
+- `"basis": "seen"` when you read both the flights and the stay on a page for exactly those dates and this many people, also for candidates you did not choose. Adding up seen prices, dividing by the number of people or taking the middle one of three seen prices keeps them seen. Give the flight page as `source`, `checked`, and name the hotel page's site in `why`.
+- `"basis": "estimate"` when either of the two was not read that way. Say which one in `why`.
+
+### Tools
 
 With a shell and Node 22+ (no packages to install):
 
@@ -160,7 +179,7 @@ One JSON object. Fields marked * are required. Leave out what you do not know; d
   "budget": { "amount": 3800000 },                             per person; only the group sees it
   "members": ["Haru", "Mint"],                                 first names or nicknames, only if given
   "dateOptions": [
-    { "start": "2027-06-04", "end": "2027-06-13", "score": 86, "chosen": true, "cost": { "amount": 3770000, "currency": "KRW", "basis": "estimate" }, "why": "…" }
+    { "start": "2027-06-04", "end": "2027-06-13", "score": 86, "chosen": true, "cost": { "amount": 2930000, "currency": "KRW", "basis": "estimate" }, "why": "…" }      cost = flights + stay, per person
   ],
   "flights": [
     { "from": "ICN", "to": "LIS", "date": "2027-06-04", "time": "11:30", "note": "…", "link": "https://…", "cost": { … } }

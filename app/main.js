@@ -71,7 +71,7 @@ M.onChange(why => {
   const bar = $('#sync');
   if (why === 'status') { if (bar) { const [ic, l] = V.syncText(); bar.innerHTML = html`${icon(ic)}<span>${l}</span>`; } return; }
   clearTimeout(repaint);
-  repaint = setTimeout(() => { if (S.trip && !landing) { if (!S.trip.days.length && S.view !== 'more') waiting(); else { const y = scrollY; paint(); scrollTo(0, y); welcome(); } } }, why === 'sync' ? 120 : 0);
+  repaint = setTimeout(() => { if (S.trip && !landing) { if (!M.ready()) waiting(); else { const y = scrollY; paint(); scrollTo(0, y); welcome(); } } }, why === 'sync' ? 120 : 0);
 });
 
 function waiting() {
@@ -79,7 +79,7 @@ function waiting() {
   app.innerHTML = html`<section class="center"><h1>${T('여행을 불러오고 있어요', 'Opening the trip')}</h1><p id="wait">${T('처음 여는 기기라서 잠깐 걸려요.', 'First time on this device, one moment.')}</p></section>`;
   setSky(6.4);
   setTimeout(() => {
-    if (!$('#wait') || S.trip?.days.length) return;
+    if (!$('#wait') || landing || M.ready()) return;
     $('#wait').innerHTML = html`${S.sync?.online ? T('이 링크로 저장된 여행을 아직 찾지 못했어요. 링크를 보낸 사람이 사이트를 한 번 열면 다시 올라와요.', 'Nothing found behind this link yet. If the sender opens the site once, it will come back.') : T('인터넷 연결을 확인해 주세요. 연결되면 바로 열려요.', 'Check your connection. It opens as soon as you are online.')}`;
     $('.center').insertAdjacentHTML('beforeend', String(html`<button class="btn" data-act="trips">${T('처음으로', 'Start page')}</button>`));
   }, 9000);
@@ -88,7 +88,7 @@ function waiting() {
 let greeted = false;
 /** The whole sign-up: say who you are. */
 function welcome() {
-  if (greeted || !canEdit() || S.cur.demo || me() || !S.trip.days.length || $('dialog[open]')) return;
+  if (greeted || !canEdit() || S.cur.demo || me() || !M.ready() || $('dialog[open]')) return;
   greeted = true;
   const d = sheet(html`<h2>${T('이름만 알려 주세요', 'Just your name')}</h2><p>${T('가입은 없어요. 누가 적었는지 알아보려고 써요.', 'No account. It only shows who added what.')}</p>
     ${S.trip.members.length ? html`<div class="chips">${S.trip.members.map(m => html`<button class="chip" data-me="${m.id}">${V.face(m.id, 'xs')}${m.name}</button>`)}</div>` : ''}
@@ -122,8 +122,8 @@ async function start() {
   <form class="ask" id="ask" autocomplete="off"><h1 class="mad">
     <input name="to" value="${draft.to}" placeholder="${T('리스본', 'Lisbon')}" aria-label="${T('여행지', 'Destination')}" required>${T('에', '')}<br>
     ${T('', 'between ')}<input type="date" name="start" value="${draft.start}" aria-label="${T('가장 빠른 날', 'Earliest day')}" required>${T('부터', ' and ')}<br><input type="date" name="end" value="${draft.end}" aria-label="${T('가장 늦은 날', 'Latest day')}" required>${T('사이에', ',')}<br>
-    <span class="step"><button type="button" data-step="nights,-1" aria-label="${T('줄이기', 'Fewer')}">−</button><output id="nights">${draft.nights}</output><button type="button" data-step="nights,1" aria-label="${T('늘리기', 'More')}">+</button></span>${T('박,', ' nights,')}<br>
-    <span class="step"><button type="button" data-step="people,-1" aria-label="${T('줄이기', 'Fewer')}">−</button><output id="people">${draft.people}</output><button type="button" data-step="people,1" aria-label="${T('늘리기', 'More')}">+</button></span>${T('명이서.', ' people.')}</h1>
+    <span class="step"><button type="button" data-step="nights,-1" aria-label="${T('줄이기', 'Fewer')}">−</button><input id="nights" inputmode="numeric" maxlength="3" value="${draft.nights}" aria-label="${T('며칠 밤', 'Nights')}"><button type="button" data-step="nights,1" aria-label="${T('늘리기', 'More')}">+</button></span>${T('박,', ' nights,')}<br>
+    <span class="step"><button type="button" data-step="people,-1" aria-label="${T('줄이기', 'Fewer')}">−</button><input id="people" inputmode="numeric" maxlength="2" value="${draft.people}" aria-label="${T('인원', 'People')}"><button type="button" data-step="people,1" aria-label="${T('늘리기', 'More')}">+</button></span>${T('명이서.', ' people.')}</h1>
     <p class="on">${T('기간은 넓게 잡아도 돼요. 그 안에서 가격과 날씨가 가장 좋은 날을 AI가 골라요.', 'Keep the window wide. Your AI finds the days with the best price and weather inside it.')}</p>
     <div class="card"><fieldset><legend>${T('먹고 싶은 것', 'Food')}</legend><div class="chips">${LIKES.meals.map(x => html`<button type="button" class="chip" data-like="meals" aria-pressed="${String(draft.meals.includes(x))}">${x}</button>`)}</div></fieldset>
       <fieldset><legend>${T('하고 싶은 것', 'Things to do')}</legend><div class="chips">${LIKES.activities.map(x => html`<button type="button" class="chip" data-like="activities" aria-pressed="${String(draft.activities.includes(x))}">${x}</button>`)}</div></fieldset>
@@ -138,9 +138,11 @@ async function start() {
   const n = new Date(); const h = n.getHours() + n.getMinutes() / 60; setSky(h, true, h >= 5.5 && h < 20.6 ? 13.6 : 1.4);
   scrollTo(0, 0);
 }
+const LIMIT = { nights: 180, people: 20 };
 function keepDraft() {
   const f = $('#ask'); if (!f) return;
   for (const k of ['to', 'start', 'end', 'origin', 'budget', 'notes']) draft[k] = f[k].value.trim();
+  for (const k of ['nights', 'people']) draft[k] = f[k].value = Math.max(1, Math.min(LIMIT[k], Math.round(+f[k].value) || 1));
   sessionStorage.setItem('draft', JSON.stringify(draft));
 }
 function promptText() {
@@ -182,33 +184,47 @@ function paste({ text = '', onto } = {}) {
     <textarea class="paste" rows="5" aria-label="${T('AI의 답', 'The answer')}" placeholder="${T('여기를 길게 눌러 붙여넣기', 'Long-press here and paste')}">${text}</textarea>
     <div class="duo"><button class="btn" data-clip>${icon('paste')}${T('붙여넣기', 'Paste')}</button><label class="btn">${icon('file')}${T('파일로 받았어요', 'I got a file')}<input type="file" accept=".json,.txt,.md,.html,application/json,text/plain,text/html" hidden></label></div></div><div id="found" aria-live="polite"></div>`);
   const box = $('.paste', d), found = $('#found', d);
+  let whole = ''; // a file goes here, not into the box: a backup with photos would freeze a phone
   const look = async () => {
-    const raw = box.value.trim();
+    const raw = whole || box.value.trim();
     d.classList.remove('got');
     if (!raw) { found.innerHTML = ''; return; }
     if (!raw.includes('{') && !raw.includes('#i=') && raw.includes('llms.txt')) {
       found.innerHTML = html`<div class="bad"><strong>${T('이건 AI에게 보낼 말이에요', 'This is the request, not the answer')}</strong><p>${T('AI에게 보낸 뒤, AI가 준 답을 복사해 오세요.', 'Send it to your AI, then copy what it answers.')}</p></div>`;
       return;
     }
-    const m = raw.match(/#i=[\w-]+/);
-    let { trip, error } = extractTrip(m ? await unpackLink(m[0]).catch(() => '') : raw);
-    const words = { 'no-json': T('여기에는 일정이 없어요.', 'There is no plan in this text.'), 'cut-off': T('답이 중간에 끊겼어요.', 'The answer was cut off.'), 'bad-json': T('파일 형식이 깨졌어요.', 'The file is malformed.') };
-    const { errors, warnings } = trip ? check(trip) : { errors: [{ path: '', message: words[error] }], warnings: [] };
+    const m = raw.match(/#i=[\w-]+/), packed = m && await unpackLink(m[0]).catch(() => null);
+    let { trip, error } = extractTrip(packed || raw);
+    // An AI with a network of its own answers with a finished trip's link instead of a plan.
+    const link = !onto && !trip && (raw.match(/#(e=[\w-]{43}(?:&r=[\w%.:,-]+)?)/) || raw.match(/#(v=[\w-]{86}(?:&r=[\w%.:,-]+)?)/));
+    if (link) {
+      d.classList.add('got');
+      found.innerHTML = html`<div class="good"><small>${T('AI가 짠 여행이 도착했어요', 'Your trip has arrived')}</small><strong>${T('여행 링크를 찾았어요', 'Found the link to your trip')}</strong><button class="btn main big" data-go-link>${T('여행 열기', 'Open the trip')}</button></div>`;
+      $('[data-go-link]', found).onclick = () => { d.close(); d.remove(); history.pushState({ view: 'home' }, '', `${BASE}#${link[1]}`); route(); };
+      return;
+    }
+    if (error && m && !packed) error = 'cut-link';
+    const words = { 'no-json': T('여기에는 일정이 없어요.', 'There is no plan in this text.'), 'cut-off': T('답이 중간에 끊겼어요.', 'The answer was cut off.'), 'cut-link': T('링크가 잘렸거나 한 글자가 틀렸어요.', 'The link was cut short or has a wrong character.'), 'bad-json': T('파일 형식이 깨졌어요.', 'The file is malformed.') };
+    const { errors: all, warnings: minor } = trip ? check(trip) : { errors: [{ path: '', message: words[error] }], warnings: [] };
+    // Errors that still leave a readable plan do not stand in the way; they are listed with the warnings.
+    const errors = all.filter(e => !e.soft), warnings = [...all.filter(e => e.soft), ...minor];
+    const noteFor = list => [...list.slice(0, 20).map(e => `- ${e.path}: ${e.message}`), `${BASE}llms.txt`].join('\n');
     if (errors.length) {
-      const back = [T('여행 파일에 문제가 있어서 열리지 않아. 아래를 고쳐서 전체 파일을 다시 줘.', 'The trip file does not open. Fix the following and send the whole file again.'), ...(error ? [{ 'no-json': 'No JSON object with "format": "samesky/1" was found.', 'cut-off': 'The JSON ended early. If it is long, send it as a downloadable file.', 'bad-json': 'The JSON does not parse.' }[error]] : errors.slice(0, 20).map(e => `- ${e.path}: ${e.message}`)), `${BASE}llms.txt`].join('\n');
+      const back = [T('여행 파일에 문제가 있어서 열리지 않아. 아래를 고쳐서 전체 파일을 다시 줘.', 'The trip file does not open. Fix the following and send the whole file again.'), error ? { 'no-json': 'No JSON object with "format": "samesky/1" was found.', 'cut-link': 'The #i= link does not unpack. Do not write it by hand: send the whole JSON in one code block, or as a file.', 'cut-off': 'The JSON ended early. If it is long, send it as a downloadable file.', 'bad-json': 'The JSON does not parse.' }[error] + `\n${BASE}llms.txt` : noteFor(errors)].join('\n');
       found.innerHTML = html`<div class="bad"><strong>${error ? words[error] : T(`고칠 곳이 ${errors.length}개 있어요`, `${errors.length} thing(s) to fix`)}</strong><p>${T('AI에게 보낼 말을 만들어 뒀어요. 복사해서 보내면 AI가 고쳐 줘요.', 'A note for your AI is ready. Copy it, send it, and your AI will fix this.')}</p><button class="btn main" data-back>${icon('copy')}${T('AI에게 보낼 말 복사', 'Copy a note for your AI')}</button></div>`;
       $('[data-back]', found).onclick = () => copy(back);
       return;
     }
-    const t = normalize(trip), est = estimate(t), changes = onto ? M.planChanges(t).length : 0;
+    const t = onto ? M.fit(trip) : normalize(trip), est = estimate(t), changes = onto ? M.planChanges(t).length : 0;
     if (onto && !changes) {
       found.innerHTML = html`<div class="bad"><strong>${T('지금 계획과 똑같아요', 'Same as the current plan')}</strong><p>${T('AI가 준 새 답을 복사했는지 확인해 주세요.', 'Check that you copied the new answer from your AI.')}</p></div>`;
       return;
     }
     d.classList.add('got');
     found.innerHTML = html`<div class="good">${onto ? '' : html`<small>${T('AI가 짠 여행이 도착했어요', 'Your trip has arrived')}</small>`}<strong>${t.title}</strong><p>${fmtRange(t.dates.start, t.dates.end)} · ${T(`${t.days.length}일`, `${t.days.length} days`)}${est.total ? ` · ${T('1인 ', '')}${money(est.total, t.currency, true)}${T('', ' each')}` : ''}</p>
-      ${warnings.length ? html`<details><summary>${T(`확인하면 좋은 점 ${warnings.length}개`, `${warnings.length} thing(s) worth a look`)}</summary><ul>${warnings.slice(0, 12).map(w => html`<li><code>${w.path}</code> ${w.message}</li>`)}</ul></details>` : ''}
+      ${warnings.length ? html`<details><summary>${T(`확인하면 좋은 점 ${warnings.length}개`, `${warnings.length} thing(s) worth a look`)}</summary><ul>${warnings.slice(0, 12).map(w => html`<li><code>${w.path}</code> ${w.message}</li>`)}</ul><button class="btn sm" data-back>${icon('copy')}${T('AI에게 고쳐 달라고 할 말 복사', 'Copy a note for your AI')}</button></details>` : ''}
       ${onto ? '' : html`<label>${T('내 이름', 'Your name')}<input name="name" maxlength="20" placeholder="${T('일행에게 보일 이름', 'Shown to your friends')}"></label>`}<button class="btn main big" data-make>${onto ? T(`${changes}곳 바꾸기`, `Apply ${changes} change(s)`) : T('여행 만들기', 'Create the trip')}</button></div>`;
+    if ($('[data-back]', found)) $('[data-back]', found).onclick = () => copy([T('여행 파일에서 아래를 확인하고 고쳐서 전체 파일을 다시 줘.', 'Check and fix the following in the trip file, then send the whole file again.'), noteFor(warnings)].join('\n'));
     $('[data-make]', found).onclick = async e => {
       e.target.disabled = true;
       if (onto) { const n = M.replan(t); d.shut(); toast(T(`${n}곳을 바꿨어요`, `${n} change(s) applied`)); return; }
@@ -219,9 +235,9 @@ function paste({ text = '', onto } = {}) {
       morph(paint).then(() => share(true));
     };
   };
-  box.oninput = look;
-  $('[data-clip]', d).onclick = async () => { try { box.value = await navigator.clipboard.readText(); look(); } catch { box.focus(); toast(T('칸을 길게 눌러 붙여 넣어 주세요', 'Long-press the box to paste')); } };
-  $('input[type=file]', d).onchange = async e => { const f = e.target.files[0]; if (f) { box.value = await f.text(); look(); } };
+  box.oninput = () => { whole = ''; look(); };
+  $('[data-clip]', d).onclick = async () => { try { box.value = await navigator.clipboard.readText(); whole = ''; look(); } catch { box.focus(); toast(T('칸을 길게 눌러 붙여 넣어 주세요', 'Long-press the box to paste')); } };
+  $('input[type=file]', d).onchange = async e => { const f = e.target.files[0]; if (f) { whole = (await f.text()).trim(); box.value = ''; box.placeholder = f.name; look(); } };
   if (text) look();
 }
 
@@ -287,7 +303,7 @@ function editItem(it, day) {
     else if (amount) part.cost = { amount: +amount, currency: f.currency.value, basis: 'estimate' };
     else if (v.cost?.for !== 'group') part.cost = undefined;
     if (part.day !== v.day) part.n = undefined;
-    if (isNew) M.add('item', JSON.parse(JSON.stringify(part))); else M.patch('item:' + it.id, part);
+    if (isNew) M.add('item', JSON.parse(JSON.stringify(part))); else M.patch('item:' + it.id, part, v);
     d.shut(); toast(T('저장했어요', 'Saved'));
   };
   if (!isNew) $('[data-del]', d).onclick = () => { const { id, _t, _who, ...old } = it; M.write('item:' + id, null); d.shut(); toast(T(`‘${it.title}’ 지웠어요`, `Deleted “${it.title}”`), { action: T('되돌리기', 'Undo'), run: () => M.write('item:' + id, old) }); };
@@ -307,6 +323,7 @@ function record(dayIndex = 0, old) {
   const save = $('.btn.main', d); let busy = 0;
   $('input[type=file]', d).onchange = async e => {
     busy++; save.disabled = true;
+    if (e.target.files.length > 6 - photos.length) toast(T('사진은 한 기록에 6장까지 들어가요', 'Up to 6 photos fit in one record'));
     for (const f of [...e.target.files].slice(0, 6 - photos.length)) {
       try { const p = await M.preparePhoto(f); p._new = true; p._url = await M.photoUrl(p); photos.push(p); await thumbs(); } catch { toast(T('이 사진은 열 수 없어요. JPG나 PNG로 해 보세요.', 'Could not open that photo. Try a JPG or PNG.')); }
     }
@@ -317,7 +334,7 @@ function record(dayIndex = 0, old) {
     if (!text && !photos.length) return toast(T('사진이나 한 줄 중 하나는 있어야 해요', 'Add a photo or a line'));
     const fresh = photos.filter(p => p._new), list = photos.map(({ _url, _new, ...p }) => p);
     const v = { day: f.day.value, text, photos: list, private: f.private.checked || undefined, by: old?.by || S.cur.me, at: old?.at || Date.now() };
-    if (old) M.patch('journal:' + old.id, v); else M.add('journal', JSON.parse(JSON.stringify(v)));
+    if (old) M.patch('journal:' + old.id, v, old); else M.add('journal', JSON.parse(JSON.stringify(v)));
     M.queuePhotos(fresh.map(({ _url, _new, ...p }) => p));
     d.shut(); toast(T('남겼어요', 'Saved'));
   };
@@ -325,9 +342,9 @@ function record(dayIndex = 0, old) {
 }
 function showRecord(id, from) {
   const j = S.trip.journal.find(x => x.id === id), i = S.trip.days.findIndex(d => d.id === j.day);
-  const d = sheet(html`<div class="viewer">${(j.photos || []).map(p => html`<img data-photo="${p.id}" alt="" style="aspect-ratio:${p.w || 4}/${p.h || 5}">`)}</div><p class="lead">${j.text}</p><p class="sub">${V.face(j.by, 'xs')} ${V.nameOf(j.by)} · ${T(`${i + 1}일째`, `Day ${i + 1}`)}</p>${canEdit() ? html`<button class="btn" data-edit>${icon('edit')}${T('고치기', 'Edit')}</button>` : ''}`, { from });
+  const d = sheet(html`<div class="viewer">${(j.photos || []).map(p => html`<img data-photo="${p.id}" alt="" style="aspect-ratio:${+p.w || 4}/${+p.h || 5}">`)}</div><p class="lead">${j.text}</p><p class="sub">${V.face(j.by, 'xs')} ${V.nameOf(j.by)}${i < 0 ? '' : ` · ${T(`${i + 1}일째`, `Day ${i + 1}`)}`}</p>${canEdit() ? html`<button class="btn" data-edit>${icon('edit')}${T('고치기', 'Edit')}</button>` : ''}`, { from });
   fillPhotos(d);
-  if ($('[data-edit]', d)) $('[data-edit]', d).onclick = () => { d.close(); d.remove(); record(i, j); };
+  if ($('[data-edit]', d)) $('[data-edit]', d).onclick = () => { d.close(); d.remove(); record(Math.max(0, i), j); };
 }
 
 function spend(old) {
@@ -346,7 +363,7 @@ function spend(old) {
     const bad = m => { $('.bad', d).textContent = m; $('.bad', d).hidden = false; };
     if (!(amount > 0)) return bad(T('금액을 숫자로 적어 주세요', 'Enter an amount')); if (!to.length) return bad(T('나눌 사람을 골라 주세요', 'Choose who shares it'));
     const v = { amount, currency: f.currency.value, title: f.title.value.trim() || T('쓴 돈', 'Spending'), paidBy: f.paidBy.value, split: to, date: f.date.value };
-    if (old) M.patch('expense:' + old.id, v); else M.add('expense', v);
+    if (old) M.patch('expense:' + old.id, v, old); else M.add('expense', v);
     d.shut(); toast(T('저장했어요', 'Saved'));
   };
   if (old) $('[data-del]', d).onclick = () => { const { id, _t, _who, ...v } = old; M.write('expense:' + id, null); d.shut(); toast(T('지웠어요', 'Deleted'), { action: T('되돌리기', 'Undo'), run: () => M.write('expense:' + id, v) }); };
@@ -373,28 +390,30 @@ function stays(id) {
 function askAi() {
   const d = sheet(html`<h2>${T('무엇을 바꿀까요?', 'What should change?')}</h2><textarea class="paste" rows="3" placeholder="${T('셋째 날을 더 느긋하게. 저녁은 해산물로.', 'Make day three slower. Seafood for dinner.')}" aria-label="${T('바꿀 내용', 'Request')}"></textarea>
     <button class="btn main big" data-copy>${icon('copy')}${T('지금 계획과 함께 복사', 'Copy with the current plan')}</button><p>${T('쓰던 AI에게 붙여 넣고, 답이 오면 복사해서 돌아와 아래를 누르세요. 바뀐 곳만 적용돼요.', 'Paste it into your AI. When it answers, copy that, come back and press below. Only what changed is applied.')}</p><button class="btn big" data-paste>${icon('paste')}${T('복사한 답으로 바꾸기', 'Apply what I copied')}</button>`);
-  $('[data-copy]', d).onclick = () => { copy([T('이 여행 계획을 바꿔 줘:', 'Change this trip plan:'), $('.paste', d).value.trim() || T('(원하는 것을 적어 주세요)', '(say what you want)'), '', T(`안내: ${BASE}llms.txt 의 "Changing a plan". id는 그대로 두고, 전체 파일을 다시 줘.`, `Guide: "Changing a plan" in ${BASE}llms.txt. Keep every id and send back the whole file.`), '', '```json', JSON.stringify(M.planFile()), '```'].join('\n')); d.clean(); };
+  $('[data-copy]', d).onclick = () => { copy([T('이 여행 계획을 바꿔 줘:', 'Change this trip plan:'), $('.paste', d).value.trim() || T('(원하는 것을 적어 주세요)', '(say what you want)'), '', T(`안내: ${BASE}llms.txt 의 "Changing a plan". id는 그대로 두고, 전체 파일을 다시 줘.`, `Guide: "Changing a plan" in ${BASE}llms.txt. Keep every id and send back the whole file.`), '', '```json', JSON.stringify(M.planForAi()), '```'].join('\n')); d.clean(); };
   $('[data-paste]', d).onclick = () => { d.close(); d.remove(); fromClipboard(true); };
 }
 function history_() {
   const KIND = { item: T('일정', 'Stop'), day: T('날', 'Day'), booking: T('예약', 'Booking'), pack: T('준비물', 'Packing'), member: T('일행', 'Person'), expense: T('쓴 돈', 'Spending'), journal: T('기록', 'Record'), meta: T('여행 정보', 'Trip'), stay: T('숙소', 'Stay'), flight: T('항공', 'Flight') };
-  const list = S.cur.log.map((e, i) => ({ ...e, i })).filter(e => KIND[kindOf(e.k)] && (e.before || !['member'].includes(kindOf(e.k)))).slice(0, 40);
+  // Taking back the arrival of a day, a person or the trip itself would leave a hole, so those are not offered.
+  const list = S.cur.log.filter(e => KIND[kindOf(e.k)] && (e.before || !['member', 'day', 'meta'].includes(kindOf(e.k)))).slice(0, 40);
   const verb = e => (!e.after ? T('지움', 'deleted') : !e.before ? T('추가', 'added') : T('고침', 'edited'));
-  const d = sheet(html`<h2>${T('바뀐 것과 되돌리기', 'Changes and undo')}</h2><p>${T('이 기기에서 본 최근 변경이에요.', 'Recent changes seen on this device.')}</p>${list.length ? html`<ul class="log">${list.map(e => html`<li>${V.face(e.who, 'xs')}<span><strong>${(e.after || e.before)?.title || (e.after || e.before)?.text || (e.after || e.before)?.name || ''}</strong><small>${KIND[kindOf(e.k)]} ${verb(e)} · ${new Date(e.t).toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-GB', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small></span><button class="btn sm" data-undo="${e.i}">${T('되돌리기', 'Undo')}</button></li>`)}</ul>` : V.empty('undo', T('아직 바뀐 것이 없어요', 'Nothing has changed yet'))}`);
-  d.addEventListener('click', e => { const b = e.target.closest('[data-undo]'); if (!b) return; M.undo(S.cur.log[+b.dataset.undo]); d.shut(); toast(T('되돌렸어요', 'Undone')); });
+  const d = sheet(html`<h2>${T('바뀐 것과 되돌리기', 'Changes and undo')}</h2><p>${T('이 기기에서 본 최근 변경이에요.', 'Recent changes seen on this device.')}</p>${list.length ? html`<ul class="log">${list.map((e, i) => html`<li>${V.face(e.who, 'xs')}<span><strong>${(e.after || e.before)?.title || (e.after || e.before)?.text || (e.after || e.before)?.name || ''}</strong><small>${KIND[kindOf(e.k)]} ${verb(e)} · ${new Date(e.t).toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-GB', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small></span><button class="btn sm" data-undo="${i}">${T('되돌리기', 'Undo')}</button></li>`)}</ul>` : V.empty('undo', T('아직 바뀐 것이 없어요', 'Nothing has changed yet'))}`);
+  d.addEventListener('click', e => { const b = e.target.closest('[data-undo]'); if (!b) return; M.undo(list[+b.dataset.undo]); d.shut(); toast(T('되돌렸어요', 'Undone')); });
 }
-const sources = () => sheet(html`<h2>${T('참고한 자료', 'Sources')}</h2><p>${T('가격과 영업시간은 바뀔 수 있어요. 예약 전에 다시 확인하세요.', 'Prices and hours change. Check again before you book.')}</p><ul class="says">${S.trip.sources.map(s => html`<li>${safeUrl(s.url) ? html`<a href="${s.url}" target="_blank" rel="noopener noreferrer"><strong>${s.title || new URL(s.url).host}</strong>${s.checked ? html`<small>${T(`${fmtDate(s.checked)} 확인`, `Checked ${fmtDate(s.checked)}`)}</small>` : ''}</a>` : s.title}</li>`)}</ul>`);
+const sources = () => sheet(html`<h2>${T('참고한 자료', 'Sources')}</h2><p>${T('가격과 영업시간은 바뀔 수 있어요. 예약 전에 다시 확인하세요.', 'Prices and hours change. Check again before you book.')}</p><ul class="says">${S.trip.sources.map(s => html`<li>${safeUrl(s.url) ? html`<a href="${s.url}" target="_blank" rel="noopener noreferrer"><strong>${s.title || s.url.split('/')[2]}</strong>${s.checked ? html`<small>${T(`${fmtDate(s.checked)} 확인`, `Checked ${fmtDate(s.checked)}`)}</small>` : ''}</a>` : s.title}</li>`)}</ul>`);
 function settings() {
   const c = S.cur, d = sheet(html`<h2>${T('언어, 백업, 저장 방식', 'Language, backup, storage')}</h2><div class="duo"><button class="btn" data-act="lang">${icon('globe')}${lang === 'ko' ? 'English' : '한국어'}</button><button class="btn" data-backup>${icon('download')}${T('파일로 받기', 'Save as a file')}</button></div>
-    <p>${T('여행은 이 기기에 먼저 저장되고, 암호화해서 공개 중계 서버 여러 곳에 같이 올라가요. 서버는 내용을 읽을 수 없지만 영원히 보관한다고 약속하지도 않아요. 일행 중 한 명이라도 사이트를 열면 빠진 곳을 다시 채워요. 중요한 기록은 파일로도 받아 두세요.', 'A trip is saved on this device first, then encrypted and copied to several public relays. They cannot read it, but they do not promise to keep it forever either. Whenever anyone in the group opens the site, missing copies are restored. Save important records as a file too.')}</p>
+    <p>${T('여행은 이 기기에 먼저 저장되고, 암호화해서 공개 중계 서버 여러 곳에 같이 올라가요. 서버는 내용을 읽을 수 없지만 영원히 보관한다고 약속하지도 않아요. 일행 중 한 명이라도 사이트를 열면 빠진 글과 일정을 다시 채워요. 사진은 다시 채우지 않으니 원본을 꼭 남겨 두고, 중요한 여행은 파일로도 받아 두세요. 받은 파일을 시작 화면의 ‘AI의 답을 이미 받았어요’에 넣으면 되살릴 수 있어요.', 'A trip is saved on this device first, then encrypted and copied to several public relays. They cannot read it, but they do not promise to keep it forever either. Whenever anyone in the group opens the site, missing plans and notes are restored. Photos are not, so keep the originals, and save important trips as a file too. To bring a file back, use “I already have an answer” on the start page.')}</p>
     ${c.demo ? '' : html`<details><summary>${T('중계 서버', 'Relays')}</summary><ul class="relays">${(S.sync?.relays || []).map(r => html`<li>${icon(r.up ? 'cloud' : 'cloudoff')}${r.url.replace('wss://', '')}</li>`)}</ul>${canEdit() ? html`<label>${T('직접 정하기 (한 줄에 하나)', 'Use your own (one per line)')}<textarea name="relays" rows="3" placeholder="${RELAYS[0]}">${(c.relays || []).join('\n')}</textarea></label><button class="btn" data-relays>${T('바꾸고 새 링크 만들기', 'Change and get a new link')}</button>` : ''}</details>
     <button class="btn quiet" data-leave>${icon('trash')}${T('이 기기에서만 지우기', 'Remove from this device')}</button>`}`);
   $('[data-backup]', d).onclick = async () => {
     const photos = {}; for (const p of S.trip.journal.flatMap(j => j.photos || [])) { const b = p.src ? null : await M.photoBytes(p); if (b) { let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); photos[p.id] = btoa(s); } }
-    saveFile(new Blob([JSON.stringify({ ...M.planFile({ withPrivate: true }), journal: S.trip.journal, expenses: S.trip.expenses, photos }, null, 1)], { type: 'application/json' }), `${S.trip.title}.json`);
+    saveFile(new Blob([JSON.stringify({ ...M.planFile({ withPrivate: true }), journal: S.trip.journal, expenses: S.trip.expenses, votes: S.trip.votes, photos }, null, 1)], { type: 'application/json' }), `${S.trip.title}.json`);
   };
   if ($('[data-relays]', d)) $('[data-relays]', d).onclick = async () => { const l = $('[name=relays]', d).value.split(/\s+/).filter(Boolean); if (l.some(x => !/^wss?:\/\//.test(x))) return toast(T('wss://로 시작해야 해요', 'Relays start with wss://')); c.relays = l.length ? l : null; d.clean(); S.sync.stop(); const link = editLink(); await M.openTrip({ ...c.keys, relays: c.relays }); S.sync.changed(); history.replaceState({}, '', link); d.shut(); paint(); share(true); };
-  if ($('[data-leave]', d)) $('[data-leave]', d).onclick = async () => { if (!confirm(T('이 기기에서만 지워요. 링크가 있으면 다시 열 수 있어요. 지울까요?', 'This removes it from this device only. The link still opens it. Remove?'))) return; const id = c.id; d.close(); d.remove(); landing = true; await M.closeTrip(); await M.DB.dropTrip(id); history.pushState({}, '', BASE); start(); };
+  if ($('[data-leave]', d)) $('[data-leave]', d).onclick = async () => { const unsent = canEdit() && (!S.sync.saved || c.uploads.length);
+    if (!confirm(unsent ? T('아직 서버에 올라가지 않은 내용이 있어요. 지금 지우면 그 내용은 사라져요. 그래도 지울까요?', 'Some changes have not been sent yet and would be lost. Remove anyway?') : T('이 기기에서만 지워요. 링크가 있으면 다시 열 수 있어요. 지울까요?', 'This removes it from this device only. The link still opens it. Remove?'))) return; d.close(); d.remove(); landing = true; await M.forget(); history.pushState({}, '', BASE); start(); };
 }
 
 // ---------- cards ----------
@@ -413,23 +432,23 @@ function studio() {
     const n = s.kind === 'cover' ? S.trip.journal.filter(j => !j.private).flatMap(j => j.photos || []).length : (s.notes || []).flatMap(x => x.photos || []).length, tx = o.texts[s.id] || {};
     if ($('.edit', d).dataset.id !== s.id) {
       $('.edit', d).dataset.id = s.id;
-      $('.edit', d).innerHTML = html`<label>${T('글', 'Text')}<input data-t="${s.kind === 'day' ? 'line' : 'title'}" value="${s.kind === 'day' ? tx.line ?? s.notes.find(x => x.text)?.text ?? '' : tx.title ?? (s.kind === 'cover' ? S.trip.title : s.kind === 'route' ? T('우리가 지나온 길', 'The way we went') : T('다녀온 만큼', 'What it added up to'))}" maxlength="140"></label>${n > 1 ? html`<button class="btn sm" data-photo-next>${icon('image')}${T('다른 사진', 'Another photo')}</button>` : ''}<button class="btn sm" data-skip aria-pressed="${String(o.skip.has(s.id))}">${o.skip.has(s.id) ? T('다시 넣기', 'Put back') : T('이 카드 빼기', 'Leave out')}</button>`;
+      $('.edit', d).innerHTML = html`<label>${T('글', 'Text')}<input data-t="${s.kind === 'day' ? 'line' : 'title'}" value="${s.kind === 'day' ? tx.line ?? s.notes.find(x => x.text)?.text ?? '' : tx.title ?? (s.kind === 'cover' ? S.trip.title : s.kind === 'route' ? T('우리가 지나온 길', 'The way we went') : T('다녀온 만큼', 'What it added up to'))}" maxlength="140"></label>${n > 1 ? html`<button class="btn sm" data-photo-next>${icon('image')}${T('다른 사진', 'Another photo')}</button>` : ''}<button class="btn sm" data-one>${icon('download')}${T('이 카드만 받기', 'Save this card')}</button><button class="btn sm" data-skip aria-pressed="${String(o.skip.has(s.id))}">${o.skip.has(s.id) ? T('다시 넣기', 'Put back') : T('이 카드 빼기', 'Leave out')}</button>`;
     }
   }
-  const small = [];
+  const small = document.createElement('canvas'); // one for all: a long trip has a hundred cards, and each full-size canvas takes 6 MB
   async function strip() {
     film.innerHTML = html`${all.map((s, i) => html`<button role="tab" data-i="${i}" aria-selected="${String(i === cur)}" class="${o.skip.has(s.id) ? 'off' : ''}" style="aspect-ratio:${SIZES[o.size][0]}/${SIZES[o.size][1]}" aria-label="${s.kind === 'day' ? T(`${s.day + 1}일째`, `Day ${s.day + 1}`) : s.kind}"><canvas></canvas></button>`)}`;
     const mine = strip.n = (strip.n || 0) + 1;
-    for (const [i, s] of all.entries()) { small[i] ||= document.createElement('canvas'); await draw(small[i], s, opt(s)); if (mine !== strip.n) return; const c = $$('canvas', film)[i]; if (!c) return; c.width = 120; c.height = 120 * small[i].height / small[i].width; c.getContext('2d').drawImage(small[i], 0, 0, c.width, c.height); await new Promise(r => setTimeout(r)); }
+    for (const [i, s] of all.entries()) { if (mine !== strip.n || !d.isConnected) return; await draw(small, s, opt(s)); if (mine !== strip.n) return; const c = $$('canvas', film)[i]; if (!c) return; c.width = 120; c.height = 120 * small.height / small.width; c.getContext('2d').drawImage(small, 0, 0, c.width, c.height); await new Promise(r => setTimeout(r)); }
   }
   const pick = i => { cur = i; $$('button', film).forEach((b, k) => b.setAttribute('aria-selected', String(k === i))); $$('button', film)[i]?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm.matches ? 'auto' : 'smooth' }); show(); };
-  async function files() {
-    const out = [], c = document.createElement('canvas'), list = all.filter(s => !o.skip.has(s.id));
+  async function files(max = Infinity) {
+    const out = [], c = document.createElement('canvas'), list = all.filter(s => !o.skip.has(s.id)).slice(0, max);
     for (const [i, s] of list.entries()) { await draw(c, s, opt(s)); out.push(new File([await toBlob(c)], `samesky-${String(i + 1).padStart(2, '0')}-${s.kind}.jpg`, { type: 'image/jpeg' })); }
     return out;
   }
   let made = null; // sharing must start right after a tap, so the files are ready beforehand
-  const prepare = () => { made = null; const mine = prepare.n = (prepare.n || 0) + 1; clearTimeout(prepare.t); prepare.t = setTimeout(async () => { const f = await files(); if (mine === prepare.n) made = f; }, 900); };
+  const prepare = () => { made = null; const mine = prepare.n = (prepare.n || 0) + 1; clearTimeout(prepare.t); prepare.t = setTimeout(async () => { if (!d.isConnected) return; const f = await files(10); if (mine === prepare.n) made = f; }, 900); }; // most share sheets stop at ten
   const refresh = () => { show(); strip(); prepare(); };
   d.addEventListener('click', async e => {
     const t = e.target.closest('button'); if (!t) return;
@@ -437,11 +456,13 @@ function studio() {
     if (set) { o[set] = t.dataset.v; $$('button', t.parentNode).forEach(b => b.setAttribute('aria-pressed', String(b === t))); refresh(); }
     else if (t.dataset.i) pick(+t.dataset.i);
     else if ('photoNext' in t.dataset) { const x = o.texts[all[cur].id] ||= {}; x.photo = (x.photo || 0) + 1; refresh(); }
+    else if ('one' in t.dataset) { saveFile(await toBlob(canvas), `samesky-${String(cur + 1).padStart(2, '0')}-${all[cur].kind}.jpg`); toast(T('카드를 받았어요', 'Card saved')); }
     else if ('skip' in t.dataset) { const id = all[cur].id; o.skip.has(id) ? o.skip.delete(id) : o.skip.add(id); $('.edit', d).dataset.id = ''; refresh(); }
-    else if ('save' in t.dataset) { t.disabled = true; const f = made || await files(); saveFile(zip(await Promise.all(f.map(async x => ({ name: x.name, bytes: new Uint8Array(await x.arrayBuffer()) })))), `${S.trip.title}.zip`); t.disabled = false; toast(T(`카드 ${f.length}장을 받았어요`, `${f.length} cards saved`)); }
+    else if ('save' in t.dataset) { t.disabled = true; const f = await files(); saveFile(zip(await Promise.all(f.map(async x => ({ name: x.name, bytes: new Uint8Array(await x.arrayBuffer()) })))), `${S.trip.title}.zip`); t.disabled = false; toast(T(`카드 ${f.length}장을 받았어요`, `${f.length} cards saved`)); }
     else if ('share' in t.dataset) {
-      if (!made) { t.disabled = true; made = await files(); t.disabled = false; toast(T('준비됐어요. 한 번 더 눌러 주세요.', 'Ready. Tap once more.')); return; }
-      const f = made.slice(0, 10); // Instagram and most share sheets stop at ten
+      if (!made) { t.disabled = true; made = await files(10); t.disabled = false; toast(T('준비됐어요. 한 번 더 눌러 주세요.', 'Ready. Tap once more.')); return; }
+      const f = made;
+      if (all.length - o.skip.size > f.length) toast(T(`한 번에 ${f.length}장까지 공유돼요. 나머지는 ‘모두 받기’로 받으세요.`, `Sharing takes ${f.length} at a time. Use “Download all” for the rest.`), { ms: 5000 });
       if (navigator.canShare?.({ files: f })) navigator.share({ files: f, title: S.trip.title }).catch(x => { if (x.name !== 'AbortError') toast(T('공유가 안 돼요. ‘모두 받기’를 써 주세요.', 'Sharing failed. Use “Download all”.')); });
       else saveFile(await toBlob(canvas), `samesky-${all[cur].kind}.jpg`);
     }
@@ -472,13 +493,24 @@ document.addEventListener('click', e => {
   else if (x.expense) spend(S.trip.expenses.find(y => y.id === x.expense));
   else if (x.stay) stays(x.stay);
   else if (x.open) openSaved(x.open);
-  else if (x.step) { const [k, n] = x.step.split(','); draft[k] = Math.max(1, Math.min(k === 'people' ? 20 : 180, draft[k] + +n)); $('#' + k).textContent = draft[k]; }
+  else if (x.step) step(b);
   else if (x.like) { const l = draft[x.like], v = b.textContent; b.setAttribute('aria-pressed', String(!l.includes(v))); l.includes(v) ? l.splice(l.indexOf(v), 1) : l.push(v); keepDraft(); }
   else if ('pace' in x) { draft.pace = b.textContent; $$('[data-pace]').forEach(y => y.setAttribute('aria-pressed', String(y === b))); keepDraft(); }
 });
+function step(b) { const [k, n] = b.dataset.step.split(','), f = $('#' + k); f.value = Math.max(1, Math.min(LIMIT[k], (Math.round(+f.value) || 1) + +n)); keepDraft(); }
+// Holding + or − keeps going, faster and faster: a six-month trip is 180 nights.
+let holding;
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-step]'); if (!b) return;
+  let wait = 420; const more = () => { if (!b.isConnected) return; step(b); wait = Math.max(35, wait * 0.8); holding = setTimeout(more, wait); };
+  clearTimeout(holding); holding = setTimeout(more, 500);
+});
+for (const k of ['pointerup', 'pointercancel', 'blur']) addEventListener(k, () => clearTimeout(holding));
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-step]')) e.preventDefault(); });
 document.addEventListener('submit', e => {
   if (e.target.id !== 'ask') return;
   e.preventDefault(); keepDraft();
+  if (draft.end < today()) return toast(T('이미 지난 기간이에요. 날짜를 다시 골라 주세요', 'That window is in the past'));
   if (draft.end <= draft.start) return toast(T('끝 날짜가 시작보다 뒤여야 해요', 'The end must be after the start'));
   if (addDays(draft.start, draft.nights) > draft.end) return toast(T(`기간 안에 ${draft.nights}박이 들어가지 않아요`, `${draft.nights} nights do not fit in that window`));
   handOver();
@@ -501,9 +533,11 @@ async function route() {
   const keys = await keysFromHash(h);
   if (!keys) { await start(); if (h.length > 3) toast(T('링크가 올바르지 않아요. 전체를 다시 복사해 주세요.', 'That link is not complete. Copy all of it.')); return; }
   landing = false;
-  await M.openTrip(keys);
+  const opened = await M.openTrip(keys);
+  if (!opened) return;
+  if (opened.fresh) asked.set(null); // the AI's answer was this link
   history.replaceState({ view: 'home' }, '');
-  if (S.trip.days.length) { paint(); welcome(); } else waiting();
+  if (M.ready()) { paint(); welcome(); } else waiting();
 }
 addEventListener('hashchange', route);
 route();

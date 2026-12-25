@@ -13,11 +13,15 @@ Copies travel through several public [Nostr](https://github.com/nostr-protocol/n
 
 Everything after `#` in a link stays in the browser and is never sent to a web server. Content is compressed, then encrypted with AES-256-GCM. Documents are named with an HMAC, so relays see random names. Each photo has its own key, kept in the record it belongs to.
 
+When a record is made private or deleted, the device that notices also rewrites the older documents that still held its text, so a view link cannot decrypt it from the relays any more. A photo already shared openly keeps its key: someone who saved that key could still fetch it.
+
+When an AI changes a plan, its answer is compared with what it was given, field by field. Edits friends made in the meantime stay.
+
 ### What this does not protect against
 
 - Anyone with the edit link can read and change the trip. "Replace the links" moves the trip to a new secret; it cannot take back what someone already saw.
 - Relays can see IP addresses, sizes and times.
-- Relays are run by volunteers and may drop data. Every device that opens the trip puts missing documents back, and "Save as a file" makes a full backup. A trip nobody opens for a long time could still disappear from the relays; it stays on the devices that had it.
+- Relays are run by volunteers and may drop data. Every device that opens the trip puts missing documents back (plans and notes, not photos), and "Save as a file" makes a full backup. A trip nobody opens for a long time could still disappear from the relays; it stays on the devices that had it.
 - Photos are resized to at most 1440 px on the long side before sending. Keep the originals.
 
 To avoid public relays, run your own (for example [strfry](https://github.com/hoytech/strfry)) and enter its address under More, Language, backup, storage. It becomes part of the links.

@@ -6,7 +6,7 @@ import { windows, rank } from '../core/rank.js';
 import { keysFromSecret, keysFromHash, linkHash, newSecret, packLink, b64url, random } from '../core/crypto.js';
 import { tripPage } from '../core/page.js';
 import { connectOnce, RELAYS, Relay } from '../core/sync.js';
-import { merge, diffTrip, toTrip, toFile } from '../core/records.js';
+import { merge, diffTrip, toTrip, toFile, fitTo } from '../core/records.js';
 
 const HELP = `samesky <command>
 
@@ -62,7 +62,7 @@ function report(trip) {
 async function send(keys, trip, base) {
   const { trip: t, sync } = base || await connectOnce(keys, { device: b64url(random(6)), relays: keys.relays || relays });
   if (!sync.online) { sync.stop(); return 0; }
-  const changes = diffTrip(t.records, normalize(trip), t.device);
+  const changes = diffTrip(t.records, fitTo(t.records, trip), t.device);
   merge(t.records, changes);
   await sync.flush();
   const end = Date.now() + 15000;
@@ -156,7 +156,9 @@ const commands = {
     const { trip, sync } = await connectOnce(keys, { device: 'cli', relays: keys.relays || relays });
     sync.stop();
     if (!trip.records.size) fail(sync.heard ? 'No trip found behind this link.' : 'No relay could be reached from here.');
-    const out = JSON.stringify(toFile(toTrip(trip.records), { withPrivate: true }), null, 2);
+    // `asOf` lets push tell what friends changed after this moment, and leave it alone.
+    const asOf = Math.max(...[...trip.records.values()].map(r => r.t));
+    const out = JSON.stringify({ ...toFile(toTrip(trip.records), { withPrivate: true }), asOf }, null, 2);
     if (args[1]) { await writeFile(args[1], out); print(`Saved ${args[1]}`); } else print(out);
   },
   async push() {

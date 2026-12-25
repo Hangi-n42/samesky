@@ -23,82 +23,248 @@ export function distanceKm(a, b) {
   return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** Pull a trip out of whatever was pasted: raw JSON, a fenced block, or a whole chat answer. */
-export function extractTrip(text) {
-  const src = String(text || '').replace(/^\uFEFF/, '');
-  const tries = [src];
-  const page = src.match(/<script id="trip"[^>]*>([\s\S]*?)<\/script>/);   // the page from core/page.js, given as a file
-  if (page) tries.push(page[1]);
-  for (const m of src.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) tries.push(m[1]);
-  const at = src.indexOf('{'), end = src.lastIndexOf('}');
-  if (at >= 0 && end > at) tries.push(src.slice(at, end + 1));
-  let cut = null;
-  for (const t of tries) {
-    for (const fix of [t, t.replace(/[\u201C\u201D]/g, '"').replace(/,\s*([}\]])/g, '$1')]) {
-      try {
-        const v = JSON.parse(fix);
-        if (isObj(v)) return { trip: isObj(v.trip) && !v.days ? v.trip : v };
-      } catch (e) { cut = e; }
+/**
+ * Reads one JSON object starting at src[at] and repairs what chat answers usually break: comments, trailing commas,
+ * curly quotes, line breaks and bare quotes inside text, odd spaces from copying. Returns { text, end }, or null when it never closes.
+ */
+function readObject(src, at) {
+  let out = '', depth = 0, quote = '';
+  const blank = /[\s\u00A0\u200B-\u200F\u2060\uFEFF]/;
+  const next = i => { while (i < src.length && blank.test(src[i])) i++; return i; };
+  for (let i = at; i < src.length; i++) {
+    const c = src[i];
+    if (quote) {
+      if (c === '\\') {
+        const n = src[++i];
+        if (n === undefined) return null;
+        out += 'bfnrtu"\\/'.includes(n) ? c + n : n;
+      } else if (c === '"' || (quote !== '"' && /[\u201C\u201D]/.test(c))) {
+        const n = next(i + 1);
+        if (n >= src.length || ',:}]'.includes(src[n]) || /^\/[/*]/.test(src.slice(n, n + 2))) { out += '"'; quote = ''; }
+        else out += c === '"' ? '\\"' : c;
+      } else out += c === '\n' ? '\\n' : c === '\t' ? '\\t' : c < ' ' ? '' : c;
+      continue;
+    }
+    if (c === '"' || c === '\u201C' || c === '\u201D') { quote = c; out += '"'; }
+    else if (c === '/' && src[i + 1] === '/') { while (i + 1 < src.length && src[i + 1] !== '\n') i++; }
+    else if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); if (e < 0) return null; i = e + 1; }
+    else if (blank.test(c)) out += ' ';
+    else {
+      if (c === '}' || c === ']') out = out.replace(/,\s*$/, '');
+      out += c;
+      if (c === '{' || c === '[') depth++;
+      else if ((c === '}' || c === ']') && --depth === 0) return { text: out, end: i + 1 };
     }
   }
-  if (at < 0) return { error: 'no-json' };
-  const open = (src.match(/{/g) || []).length, close = (src.match(/}/g) || []).length;
-  return { error: open > close ? 'cut-off' : 'bad-json', detail: cut?.message };
+  return null;
+}
+const unwrap = v => (Array.isArray(v.days) ? v : Object.values(v).find(x => isObj(x) && Array.isArray(x.days)) || v);
+
+/** Pull a trip out of whatever was pasted: raw JSON, a fenced block, a page, or a whole chat answer. */
+export function extractTrip(text) {
+  const src = String(text || '').replace(/^\uFEFF/, '');
+  try { const v = JSON.parse(src); if (isObj(v)) return { trip: unwrap(v) }; } catch { /* look closer */ }
+  let other = null, bad = null, cut = false;
+  for (let at = src.indexOf('{'), n = 0; at >= 0 && n < 200; n++) {
+    let end = at + 1;
+    if (/^\{\s*["\u201C\u201D}/]/.test(src.slice(at, at + 40).replace(/[\u00A0\u200B-\u200F\u2060\uFEFF]/g, ' '))) {
+      const got = readObject(src, at);
+      if (!got) { cut = true; break; }
+      end = got.end;
+      try {
+        const v = unwrap(JSON.parse(got.text));
+        if (Array.isArray(v.days)) return { trip: v };
+        other ||= v;
+      } catch (e) { bad = e; }
+    }
+    at = src.indexOf('{', end);
+  }
+  if (cut) return { error: 'cut-off' };
+  if (bad) return { error: 'bad-json', detail: bad.message };
+  return other ? { trip: other } : { error: 'no-json' };
 }
 
-const num = v => (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(+v.replace(/,/g, '')) ? +v.replace(/,/g, '') : v);
+const num = v => {
+  if (typeof v !== 'string') return v;
+  if (/^\s*(free|무료)\s*$/i.test(v)) return 0;
+  if (/\d\s*(천|억|k\b)/i.test(v)) return v; // better asked again than read wrong
+  if (/\d\s*만/.test(v)) { const n = num(v.replace('만', '')); return typeof n === 'number' ? n * 10000 : v; }
+  const m = v.replace(/,(?=\d{3})/g, '').match(/^[^\d.-]*(-?\d+(?:\.\d+)?)[^\d]*$/);
+  return m ? +m[1] : v;
+};
+const asDate = v => {
+  const m = typeof v === 'string' && v.trim().match(/^(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})(?!\d)/);
+  return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : v;
+};
+const asTime = v => {
+  const m = typeof v === 'string' && v.trim().match(/^(오전|오후|am|pm)?\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?$/i);
+  if (!m) return v;
+  const half = (m[1] || m[4] || '').toLowerCase();
+  let h = +m[2];
+  if (/오후|pm/.test(half) && h < 12) h += 12;
+  if (/오전|am/.test(half) && h === 12) h = 0;
+  return h === 24 && m[3] === '00' ? '23:59' : `${String(h).padStart(2, '0')}:${m[3]}`;
+};
+const asLink = v => {
+  if (typeof v !== 'string') return undefined;
+  const s = v.trim().replace(/^\[[^\]]*\]\((\S+?)\)$/, '$1').replace(/^<(.*)>$/, '$1');
+  if (/^https?:\/\//i.test(s)) return URL.canParse(s) ? s.replace(/^https?/i, x => x.toLowerCase()) : undefined;
+  return /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(?:[/?#]\S*)?$/i.test(s) && URL.canParse('https://' + s) ? 'https://' + s : undefined;
+};
+const TYPE_WORDS = { restaurant: 'food', meal: 'food', cafe: 'food', drink: 'food', breakfast: 'food', lunch: 'food', dinner: 'food', transport: 'move', transit: 'move', travel: 'move', flight: 'move', train: 'move', sightseeing: 'sight', attraction: 'sight', museum: 'sight', shopping: 'shop', break: 'rest', free: 'rest', relax: 'rest', hotel: 'stay', accommodation: 'stay', checkin: 'stay', 'check-in': 'stay', experience: 'activity', tour: 'activity' };
+const MODE_WORDS = { walking: 'walk', foot: 'walk', 'on foot': 'walk', subway: 'transit', metro: 'transit', tram: 'transit', public: 'transit', 'public transport': 'transit', 'public transit': 'transit', rail: 'train', coach: 'bus', drive: 'car', driving: 'car', rental: 'car', uber: 'taxi', plane: 'flight', air: 'flight', boat: 'ferry', bicycle: 'bike', cycling: 'bike' };
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], WEEKDAYS_KO = '일월화수목금토';
+const TEXT = new Set(['title', 'subtitle', 'city', 'note', 'name', 'why', 'local', 'say', 'meaning', 'lang', 'country', 'timezone']);
 
-/** Fill in ids and tolerate small slips, so a nearly right file still opens. Never invents content. */
-export function normalize(input) {
-  const t = structuredClone(input);
+/** A copy without nulls, empty strings and keys that could reach a prototype; numbers in text fields become text. */
+function tidy(v, depth = 0) {
+  if (depth > 12) return undefined;
+  if (Array.isArray(v)) return v.filter(x => x != null && x !== '').map(x => tidy(x, depth + 1)).filter(x => x !== undefined);
+  if (!isObj(v)) return v;
+  const out = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (x == null || x === '' || k === '__proto__' || (TEXT.has(k) && (isObj(x) || typeof x === 'boolean'))) continue;
+    const y = TEXT.has(k) && typeof x === 'number' ? String(x) : TEXT.has(k) && Array.isArray(x) ? x.filter(z => typeof z !== 'object').join(', ') || undefined : tidy(x, depth + 1);
+    if (y !== undefined) out[k] = y;
+  }
+  return out;
+}
+
+/**
+ * Fill in ids and tolerate small slips, so a nearly right file still opens. Never invents content.
+ * `note(path, message)` hears about anything that had to be left out. `taken`: ids a new entry must not reuse.
+ * `adopt(trip)`: a last chance to give entries the ids they had.
+ */
+export function normalize(input, { note = () => {}, taken = new Set(), adopt = () => {} } = {}) {
+  const t = tidy(isObj(input) ? input : {});
   t.format ??= FORMAT;
-  t.currency = typeof t.currency === 'string' ? t.currency.toUpperCase() : t.currency;
+  t.currency = typeof t.currency === 'string' ? t.currency.trim().toUpperCase() : t.currency;
   for (const k of ['days', 'stays', 'flights', 'bookings', 'dateOptions', 'packing', 'phrases', 'sources', 'members']) {
     t[k] = Array.isArray(t[k]) ? t[k] : [];
   }
-  t.packing = t.packing.map(p => (typeof p === 'string' ? { title: p } : p));
-  t.members = t.members.map(p => (typeof p === 'string' ? { name: p } : p));
-  t.sources = t.sources.map(p => (typeof p === 'string' ? { url: p } : p));
-  const used = new Set();
-  const give = (o, base) => {
-    if (!isObj(o)) return;
-    let id = typeof o.id === 'string' && /^[\w-]{1,40}$/.test(o.id) ? o.id : base;
-    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
-    used.add(id);
-    o.id = id;
+  for (const [k, f] of [['packing', 'title'], ['bookings', 'title'], ['members', 'name'], ['sources', 'url']]) t[k] = t[k].map(p => (typeof p === 'string' ? { [f]: p } : p));
+  if (typeof t.destination === 'string') t.destination = { name: t.destination };
+  if (typeof t.budget === 'number' || typeof t.budget === 'string') t.budget = { amount: t.budget };
+  if (isObj(t.budget)) t.budget.amount = num(t.budget.amount);
+  if (isObj(t.rates)) t.rates = Object.fromEntries(Object.entries(t.rates).map(([c, r]) => [c.toUpperCase(), num(r)]));
+
+  const drop = (o, k, path, message) => { delete o[k]; note(`${path}.${k}`, message); };
+  const date = (o, k, path) => { if (o[k] === undefined) return; o[k] = asDate(o[k]); if (!isDate(o[k])) drop(o, k, path, 'Must be YYYY-MM-DD. Left out.'); };
+  const link = (o, k, path) => { if (o[k] === undefined) return; o[k] = asLink(o[k]); if (!o[k]) drop(o, k, path, 'Must be a full http(s) link. Left out.'); };
+  const place = (o, path) => {
+    if (typeof o.place === 'string') o.place = { name: o.place };
+    if (o.place !== undefined) if (isObj(o.place)) spot(o.place, path + '.place'); else drop(o, 'place', path, 'Must be { "name", "lat", "lon" }. Left out.');
   };
+  const spot = (p, path) => {
+    p.lon ??= p.lng; delete p.lng; if (p.lon === undefined) delete p.lon;
+    if (p.lat === undefined && p.lon === undefined) return;
+    p.lat = num(p.lat); p.lon = num(p.lon);
+    if (Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && !(p.lat === 0 && p.lon === 0)) return;
+    delete p.lat; delete p.lon; note(path, 'Needs both lat and lon, in range. Left out.');
+  };
+  const cost = (o, path) => {
+    if (typeof o.cost === 'number') o.cost = { amount: o.cost, currency: t.currency, basis: 'estimate' };
+    if (!isObj(o.cost)) return;
+    o.cost.amount = num(o.cost.amount);
+    if (typeof o.cost.currency === 'string') o.cost.currency = o.cost.currency.trim().toUpperCase();
+    date(o.cost, 'checked', path + '.cost'); link(o.cost, 'source', path + '.cost');
+  };
+
+  if (isObj(t.destination)) spot(t.destination, 'destination');
+  if (isObj(t.dates)) for (const k of ['start', 'end']) t.dates[k] = asDate(t.dates[k]);
+  if (isObj(t.request)) {
+    const r = t.request;
+    for (const k of ['from', 'to']) { r[k] = asDate(r[k]); if (!isDate(r[k])) delete r[k]; }
+    if (r.people !== undefined) { r.people = Math.round(num(r.people)); if (!(r.people >= 1 && r.people <= 500)) delete r.people; }
+    // The request is readable with a view link; the budget is not meant to be.
+    const b = num(r.budget); delete r.budget;
+    if (!t.budget && typeof b === 'number' && b >= 0) t.budget = { amount: b };
+  } else delete t.request;
+  if (t.ratesChecked !== undefined) date(t, 'ratesChecked', '');
+
   t.days.forEach((d, i) => {
     if (!isObj(d)) return;
-    give(d, 'd' + (i + 1));
+    const p = `days[${i}]`;
+    d.date = asDate(d.date);
     d.items = Array.isArray(d.items) ? d.items : [];
     d.items.forEach((it, j) => {
-      give(it, `${d.id}-${j + 1}`);
       if (!isObj(it)) return;
-      for (const k of ['time', 'end']) if (typeof it[k] === 'string' && /^\d:\d\d$/.test(it[k])) it[k] = '0' + it[k];
-      if (isObj(it.cost)) it.cost.amount = num(it.cost.amount);
-      if (isObj(it.place)) { it.place.lat = num(it.place.lat); it.place.lon = num(it.place.lon); }
+      const q = `${p}.items[${j}]`;
+      for (const k of ['time', 'end']) if (it[k] !== undefined) { it[k] = asTime(it[k]); if (!TIME.test(it[k])) drop(it, k, q, 'Must be HH:MM (24-hour). Left out.'); }
+      const kind = String(it.type ?? '').toLowerCase().trim(), known = ITEM_TYPES.includes(kind) ? kind : TYPE_WORDS[kind];
+      if (!known) note(q + '.type', `Must be one of: ${ITEM_TYPES.join(', ')}. Shown as "activity".`);
+      it.type = known || 'activity';
+      if (typeof it.move === 'string') it.move = { mode: it.move };
+      if (it.move !== undefined) {
+        const mode = String(it.move?.mode ?? '').toLowerCase().trim(), way = MOVE_MODES.includes(mode) ? mode : MODE_WORDS[mode];
+        if (!way) drop(it, 'move', q, `"mode" must be one of: ${MOVE_MODES.join(', ')}. Left out.`);
+        else {
+          it.move.mode = way; it.move.minutes = num(it.move.minutes);
+          if (!(it.move.minutes >= 0)) delete it.move.minutes;
+        }
+      }
+      if (typeof it.alt === 'string') it.alt = { title: it.alt };
+      if (it.alt !== undefined && !it.alt?.title) drop(it, 'alt', q, 'Plan B needs a title. Left out.');
+      if (it.closed !== undefined) {
+        it.closed = [it.closed].flat().map(x => {
+          if (typeof x !== 'string') return x;
+          const w = WEEKDAYS.indexOf(x.trim().slice(0, 3).toLowerCase()), k = /^[일월화수목금토](요일)?$/.test(x.trim()) ? WEEKDAYS_KO.indexOf(x.trim()[0]) : -1;
+          return /^[0-6]$/.test(x) ? +x : w >= 0 ? w : k >= 0 ? k : asDate(x);
+        }).filter(x => isDate(x) || (Number.isInteger(x) && x >= 0 && x <= 6));
+        if (!it.closed.length) delete it.closed;
+      }
+      place(it, q); cost(it, q); link(it, 'link', q);
     });
   });
-  for (const [k, p] of [['stays', 's'], ['flights', 'f'], ['bookings', 'b'], ['dateOptions', 'o'], ['packing', 'k'], ['phrases', 'h'], ['sources', 'r'], ['members', 'm']]) {
-    t[k].forEach((o, i) => give(o, p + (i + 1)));
+  t.stays.forEach((s, i) => { if (!isObj(s)) return; const p = `stays[${i}]`; s.checkin = asDate(s.checkin); s.checkout = asDate(s.checkout); place(s, p); cost(s, p); link(s, 'link', p); });
+  t.flights.forEach((f, i) => { if (!isObj(f)) return; const p = `flights[${i}]`; date(f, 'date', p); if (f.time !== undefined) f.time = String(asTime(f.time)); for (const k of ['from', 'to']) if (isObj(f[k])) f[k] = f[k].name || f[k].code; cost(f, p); link(f, 'link', p); });
+  t.bookings.forEach((b, i) => { if (!isObj(b)) return; const p = `bookings[${i}]`; date(b, 'due', p); cost(b, p); link(b, 'link', p); });
+  t.dateOptions.forEach(o => { if (!isObj(o)) return; o.start = asDate(o.start); o.end = asDate(o.end); o.score = num(o.score); if (!Number.isFinite(o.score)) delete o.score; cost(o, 'dateOptions'); });
+  t.sources.forEach((s, i) => { if (!isObj(s)) return; date(s, 'checked', `sources[${i}]`); link(s, 'url', `sources[${i}]`); });
+  t.sources = t.sources.filter(s => !isObj(s) || s.url || s.title);
+  if (!t.dates) {
+    const on = t.days.map(d => d?.date).filter(isDate).sort();
+    if (on.length) t.dates = { start: on[0], end: on.at(-1) };
   }
+
+  t.days.forEach(d => { if (isObj(d)) for (const it of d.items) if (isObj(it) && typeof it.id !== 'string') delete it.id; });
+  adopt(t);
+  // Ids that were given come first, so a new entry can never take the id (and the votes) of an old one.
+  const lists = [...[['stays', 's'], ['flights', 'f'], ['bookings', 'b'], ['dateOptions', 'o'], ['packing', 'k'], ['phrases', 'h'], ['sources', 'r'], ['members', 'm']].map(([k, p]) => [t[k], i => p + (i + 1)])];
+  const all = [[t.days, i => 'd' + (i + 1)], ...lists], items = t.days.filter(isObj).map(d => [d.items, j => `${d.id}-${j + 1}`]);
+  const used = new Set();
+  for (const [list] of [...all, ...items]) for (const o of list) {
+    if (!isObj(o)) continue;
+    if (typeof o.id === 'string' && /^[\w-]{1,40}$/.test(o.id) && !used.has(o.id)) used.add(o.id); else delete o.id;
+  }
+  for (const [list, name] of [...all, ...items]) list.forEach((o, i) => {
+    if (!isObj(o) || o.id) return;
+    const base = name(i);
+    let id = base;
+    for (let n = 2; used.has(id) || taken.has(id); n++) id = `${base}-${n}`;
+    used.add(id); o.id = id;
+  });
   return t;
 }
 
 const LIMIT_KMH = { walk: 6.5, bike: 22, transit: 60, bus: 90, car: 110, taxi: 110, train: 300, ferry: 70, flight: 950 };
 
-/** Returns { errors, warnings }. Errors stop the import; warnings are shown and can be sent back to the LLM. */
+/**
+ * Returns { errors, warnings }. The command line asks for every error to be fixed. The site also opens a file whose errors
+ * are all `soft`: the plan is readable, and what is wrong is shown and can be sent back to the LLM.
+ */
 export function check(input) {
   const errors = [], warnings = [];
   const err = (path, message) => errors.push({ path, message });
+  const soft = (path, message) => errors.push({ path, message, soft: true });
   const warn = (path, message) => warnings.push({ path, message });
   if (!isObj(input)) { err('', 'The file must be one JSON object.'); return { errors, warnings }; }
-  if (input.format !== FORMAT) err('format', `Must be "${FORMAT}".`);
-  const t = normalize(input);
+  if (input.format !== FORMAT) (input.format == null || /^samesky/i.test(input.format) ? soft : err)('format', `Must be "${FORMAT}".`);
+  const t = normalize(input, { note: soft });
   const text = (v, path, max = 2000) => {
     if (v == null) return;
     if (typeof v !== 'string') err(path, 'Must be text.');
-    else if (v.length > max) err(path, `Too long (max ${max} characters).`);
+    else if (v.length > max) (v.length > 20000 ? err : soft)(path, `Too long (max ${max} characters).`);
   };
   const link = (v, path) => {
     if (v == null || v === '') return;
@@ -143,9 +309,9 @@ export function check(input) {
     const p = `days[${i}]`;
     if (!isObj(d)) return err(p, 'Must be an object.');
     if (!isDate(d.date)) return err(p + '.date', 'Must be YYYY-MM-DD.');
-    if (seen.has(d.date)) err(p + '.date', `${d.date} appears twice.`);
+    if (seen.has(d.date)) soft(p + '.date', `${d.date} appears twice.`);
     seen.add(d.date);
-    if (datesOk && (d.date < start || d.date > end)) err(p + '.date', `${d.date} is outside the trip dates.`);
+    if (datesOk && (d.date < start || d.date > end)) soft(p + '.date', `${d.date} is outside the trip dates.`);
     text(d.title, p + '.title', 80); text(d.city, p + '.city', 80); text(d.note, p + '.note');
     if (!d.title) warn(p + '.title', 'A short title helps people find the day.');
     let prev = null;
@@ -165,14 +331,14 @@ export function check(input) {
       if (it.closed != null) {
         if (!Array.isArray(it.closed)) err(q + '.closed', 'List weekdays (0 = Sunday) and/or dates the place is closed.');
         else if (it.closed.includes(new Date(dateMs(d.date)).getUTCDay()) || it.closed.includes(d.date)) {
-          err(q, `"${it.title}" is closed on ${d.date}.`);
+          soft(q, `"${it.title}" is closed on ${d.date}.`);
         }
       }
       if (!TIME.test(it.time || '')) return;
       if (prev) {
         const gap = minutes(it.time) - minutes(prev.end || prev.time);
         const travel = it.move?.minutes || 0;
-        if (minutes(it.time) < minutes(prev.time)) err(q + '.time', `Starts before "${prev.title}". Put items in time order.`);
+        if (minutes(it.time) < minutes(prev.time)) soft(q + '.time', `Starts before "${prev.title}". Put items in time order.`);
         else if (gap < 0) warn(q + '.time', `Overlaps "${prev.title}" by ${-gap} min.`);
         else if (gap < travel && it.type !== 'move') warn(q + '.time', `${gap} min after "${prev.title}", but getting there takes ${travel} min.`);
         if (prev.place?.lat != null && it.place?.lat != null && it.type !== 'move' && prev.type !== 'move') {

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { check, extractTrip, normalize, estimate, addDays } from '../core/format.js';
 import { windows, rank } from '../core/rank.js';
-import { merge, diffTrip, toTrip, toFile, settle } from '../core/records.js';
-import { keysFromSecret, keysFromHash, linkHash, newSecret, packLink, unpackLink } from '../core/crypto.js';
+import { merge, diffTrip, toTrip, toFile, settle, fitTo, snapshot, restoreRecords, ownDocs } from '../core/records.js';
+import { keysFromSecret, keysFromHash, linkHash, newSecret, packLink, unpackLink, unpackJson } from '../core/crypto.js';
 import { PAGE, tripPage } from '../core/page.js';
 import { Sync } from '../core/sync.js';
 import { startRelay } from './relay.mjs';
@@ -77,7 +77,7 @@ test('re-planning keeps votes, journal, spending and what was booked', () => {
   const next = toFile(toTrip(map)); next.days[0].items.pop(); next.title = 'New'; next.bookings[0].done = false;
   merge(map, diffTrip(map, next, 'dev1', 'm1'));
   const out = toTrip(map);
-  assert.equal(out.title, 'New'); assert.equal(out.days[0].items.length, 1); assert.equal(out.bookings[0].done, true); assert.equal(out.journal.length, 1); assert.deepEqual(out.votes, { 'd1-1': { z: 1 } });
+  assert.equal(out.title, 'New'); assert.equal(out.days[0].items.length, 1); assert.equal(out.bookings[0].done, true); assert.equal(out.journal.length, 1); assert.deepEqual(JSON.parse(JSON.stringify(out.votes)), { 'd1-1': { z: 1 } });
 });
 test('settling up balances', () => {
   const s = settle({ currency: 'KRW', rates: { EUR: 1000 }, members: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], expenses: [{ amount: 90, currency: 'EUR', paidBy: 'a' }, { amount: 30000, currency: 'KRW', paidBy: 'b', split: ['b', 'c'] }] });
@@ -141,4 +141,57 @@ test('sync: offline edits go up later, forged events are ignored', async () => {
     await until(() => b.sync.heard); await sleep(100); b.sync.stop();
     assert.equal(b.get('item:1'), undefined);
   } finally { a.sync.stop(); r.close(); }
+});
+
+test('chat answers are read through the usual slips', () => {
+  const J = JSON.stringify({ ...tiny(), title: 'He said “hi”' }, null, 2), title = 'He said “hi”';
+  for (const [name, text] of Object.entries({
+    prose: `Use {this}:\n${J}\nEnjoy :}`, comments: J.replace('"title"', '// the title\n"title"'), commas: J.replace(/"\n(\s*)}/g, '",\n$1}'),
+    nbsp: J.replace(/ {2}/g, '\u00a0 '), wrapped: JSON.stringify({ trip: JSON.parse(J) }), second: '```json\n{"total": 3}\n```\n```json\n' + J + '\n```',
+  })) assert.equal(extractTrip(text).trip?.title, title, name);
+  assert.equal(extractTrip('{"title": "The "big" one", "days": []}').trip.title, 'The "big" one');
+});
+test('small slips are fixed or left out, and only then reported', () => {
+  const t = tiny(), it = t.days[0].items;
+  delete t.format; it[0].time = '9:05 AM'; it[0].link = 'www.example.com/a'; it[1].type = 'restaurant'; it[1].cost = { amount: '약 12,000원', currency: 'krw' };
+  t.request = { from: '2027-05', people: '3명', budget: '200만원' }; t.dates.start = '2027.5.10';
+  const { errors } = check(t), n = normalize(t);
+  assert.deepEqual(errors.map(e => [e.path, e.soft]), [['format', true]]);
+  assert.equal(n.days[0].items[0].time, '09:05'); assert.equal(n.days[0].items[0].link, 'https://www.example.com/a'); assert.equal(n.days[0].items[1].type, 'food');
+  assert.equal(n.days[0].items[1].cost.amount, 12000); assert.deepEqual(n.request, { people: 3 }); assert.equal(n.budget.amount, 2000000);
+  t.days[0].items[0].link = 'javascript:alert(1)';
+  assert.equal(normalize(t).days[0].items[0].link, undefined);
+  assert.deepEqual(normalize(n), n);
+});
+test('an AI’s answer keeps what friends changed while it was thinking', () => {
+  const map = new Map(); merge(map, diffTrip(map, tiny(), 'a'));
+  const given = toFile(toTrip(map)), base = snapshot(map, given), later = Date.now() + 1000;
+  merge(map, [{ k: 'item:x', v: { type: 'food', title: 'Friend', day: 'd2' }, t: later, by: 'b' }, { k: 'item:d1-1', v: { ...map.get('item:d1-1').v, note: 'friend' }, t: later, by: 'b' }]);
+  const answer = structuredClone(given); answer.days[0].items[0].time = '08:00'; answer.days[0].items.pop(); answer.days.pop();
+  answer.days[0].items.unshift({ type: 'rest', title: 'New' }); delete answer.days[0].items[1].id; // no ids: matched by title
+  merge(map, diffTrip(map, fitTo(map, answer), 'a', 'm1', { base }));
+  const d = toTrip(map).days;
+  assert.equal(d.length, 2, 'a day holding a friend’s stop stays'); assert.equal(d[1].items[0].title, 'Friend');
+  const a = d[0].items.find(i => i.id === 'd1-1');
+  assert.equal(a.time, '08:00'); assert.equal(a.note, 'friend'); assert.equal(a.title, 'A'); assert.ok(!d[0].items.some(i => i.title === 'B'));
+  // The command line has no snapshot, only the moment the file was taken.
+  const asOf = Date.now() - 1; assert.ok(!diffTrip(map, { ...given, asOf }, 'c').some(r => r.k === 'item:x' || r.k === 'item:d1-1'));
+});
+test('a backup comes back whole, and its private parts stay private', () => {
+  const file = { ...tiny(), members: [{ id: 'm1', name: 'Haru' }], photos: {}, journal: [{ id: 'j1', day: 'd1', text: 'hidden', private: true, by: 'm1' }], expenses: [{ id: 'e1', title: 'dinner', amount: 5, currency: 'EUR', paidBy: 'm1' }] };
+  const map = new Map(); merge(map, diffTrip(map, file, 'a')); merge(map, restoreRecords(file, 'a'));
+  const t = toTrip(map), open = JSON.stringify(ownDocs(map, 'a').open);
+  assert.equal(t.journal[0].text, 'hidden'); assert.equal(t.expenses[0].amount, 5); assert.ok(!/hidden|dinner/.test(open));
+});
+test('sync: what is made private or deleted leaves the relays, whoever wrote it', async () => {
+  const r = await startRelay(), keys = await keysFromSecret(newSecret()), a = device(keys, [r.url], 'A'), b = device(keys, [r.url], 'B');
+  const open = async () => (await Promise.all([...r.events.values()].map(e => unpackJson(keys.open, e.content).then(JSON.stringify, () => '')))).join();
+  try {
+    a.write('journal:1', { text: 'first' }); a.write('journal:2', { text: 'second' }); a.write('item:1', { title: 'stays' });
+    a.sync.start(); b.sync.start();
+    await until(() => b.get('journal:1') && b.get('journal:2'));
+    a.sync.stop(); // the author is away
+    b.write('journal:1', { text: 'first', private: true }); b.write('journal:2', null);
+    await until(async () => { const s = await open(); return !s.includes('first') && !s.includes('second') && s.includes('stays'); });
+  } finally { a.sync.stop(); b.sync.stop(); r.close(); }
 });

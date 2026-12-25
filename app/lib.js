@@ -92,9 +92,10 @@ export function saveFile(blob, name) {
 
 const loc = () => (lang === 'ko' ? 'ko-KR' : 'en-GB');
 const utc = d => new Date(d + 'T00:00:00Z');
-export const fmtDate = (d, o = { month: 'long', day: 'numeric' }) => new Intl.DateTimeFormat(loc(), { ...o, timeZone: 'UTC' }).format(utc(d));
-export const weekday = d => new Intl.DateTimeFormat(loc(), { weekday: 'short', timeZone: 'UTC' }).format(utc(d));
-export const fmtRange = (a, b) => (lang === 'ko' ? `${fmtDate(a)} – ${a.slice(0, 7) === b.slice(0, 7) ? +b.slice(8) + '일' : fmtDate(b)}`
+const okDate = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && !Number.isNaN(+utc(d));
+export const fmtDate = (d, o = { month: 'long', day: 'numeric' }) => (!okDate(d) ? String(d ?? '') : new Intl.DateTimeFormat(loc(), { ...o, timeZone: 'UTC' }).format(utc(d)));
+export const weekday = d => (!okDate(d) ? '' : new Intl.DateTimeFormat(loc(), { weekday: 'short', timeZone: 'UTC' }).format(utc(d)));
+export const fmtRange = (a, b) => (!okDate(a) || !okDate(b) ? [a, b].filter(Boolean).join(' – ') : lang === 'ko' ? `${fmtDate(a)} – ${a.slice(0, 7) === b.slice(0, 7) ? +b.slice(8) + '일' : fmtDate(b)}`
   : a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)}–${fmtDate(b)}` : `${fmtDate(a)} – ${fmtDate(b)}`);
 export function money(v, cur, short) {
   if (lang === 'ko' && cur === 'KRW') {
@@ -102,6 +103,11 @@ export function money(v, cur, short) {
     if (short && n >= 10000) return `${(n / 10000).toLocaleString('ko-KR', { maximumFractionDigits: n >= 1e6 ? 0 : 1 })}만 원`;
     return n.toLocaleString('ko-KR') + '원';
   }
-  try { return new Intl.NumberFormat(loc(), { style: 'currency', currency: cur, maximumFractionDigits: v % 1 && v < 1000 ? 2 : 0, ...(short && v >= 1e5 ? { notation: 'compact', maximumFractionDigits: 1 } : {}) }).format(v); } catch { return `${Math.round(v * 100) / 100} ${cur}`; }
+  try {
+    const o = { style: 'currency', currency: cur }, cents = new Intl.NumberFormat('en', o).resolvedOptions().maximumFractionDigits;
+    if (short && v >= 1e5) return new Intl.NumberFormat(loc(), { ...o, notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }).format(v);
+    const n = v % 1 && (!short || v < 1000) ? cents : 0;
+    return new Intl.NumberFormat(loc(), { ...o, minimumFractionDigits: n, maximumFractionDigits: n }).format(v);
+  } catch { return `${Math.round(v * 100) / 100} ${cur}`; }
 }
 export const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };

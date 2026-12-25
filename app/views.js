@@ -123,27 +123,31 @@ function dates() {
 }
 /** One lane per city, one row per day: easier to read than a true map, where two far cities become two dots. */
 function route() {
-  const t = S.trip, rows = t.days.slice(0, 14), ROW = 56, names = [...new Set(rows.map(d => d.city || ''))].slice(0, 4), lane = d => Math.max(0, names.indexOf(d.city || ''));
+  const t = S.trip, rows = t.days.slice(0, 14), ROW = 56, names = [...new Set(rows.map(d => d.city || ''))], lane = d => names.indexOf(d.city || ''), tint = d => LANE[lane(d) % LANE.length];
   const gap = names.length > 1 ? 72 / (names.length - 1) : 0, x = d => 14 + lane(d) * gap, y = i => i * ROW + ROW / 2;
   const line = rows.map((d, i) => (i ? `C${x(rows[i - 1])} ${y(i) - ROW * 0.45} ${x(d)} ${y(i - 1) + ROW * 0.45} ${x(d)} ${y(i)}` : `M${x(d)} ${y(0)}`)).join('');
   return html`<section class="card route"><h2>${T('이렇게 다녀요', 'The way through')}</h2><div class="split">
-    ${rows.length > 1 && names.length > 1 ? html`<svg viewBox="0 0 100 ${rows.length * ROW}" width="100" height="${rows.length * ROW}" aria-hidden="true"><path pathLength="1" d="${line}"/>${rows.map((d, i) => html`<circle cx="${x(d)}" cy="${y(i)}" r="7" fill="${LANE[lane(d)]}"/>`)}</svg>` : ''}
-    <ol class="daylist">${rows.map((d, i) => html`<li><button data-day="${i}"><span><small>${fmtDate(d.date, { month: 'numeric', day: 'numeric' })} ${weekday(d.date)}${d.city ? html` · <b style="color:${LANE[lane(d)]}">${d.city}</b>` : ''}</small>${d.title || T(`${i + 1}일째`, `Day ${i + 1}`)}</span></button></li>`)}</ol></div>
+    ${rows.length > 1 && names.length > 1 ? html`<svg viewBox="0 0 100 ${rows.length * ROW}" width="100" height="${rows.length * ROW}" aria-hidden="true"><path pathLength="1" d="${line}"/>${rows.map((d, i) => html`<circle cx="${x(d)}" cy="${y(i)}" r="7" fill="${tint(d)}"/>`)}</svg>` : ''}
+    <ol class="daylist">${rows.map((d, i) => html`<li><button data-day="${i}"><span><small>${fmtDate(d.date, { month: 'numeric', day: 'numeric' })} ${weekday(d.date)}${d.city ? html` · <b style="color:${tint(d)}">${d.city}</b>` : ''}</small>${d.title || T(`${i + 1}일째`, `Day ${i + 1}`)}</span></button></li>`)}</ol></div>
     ${t.days.length > 14 ? html`<button class="more" data-go="days">${T(`${t.days.length}일 모두 보기`, `All ${t.days.length} days`)}</button>` : ''}</section>`;
 }
+/** When a stop ends, on a clock that runs past midnight. */
+const until = x => { const a = hourOf(x.time), b = hourOf(x.end || x.time); return b < a ? b + 24 : b; };
+/** The entry for a date, or the last one before it: long trips may skip days. */
+export const dayAt = date => Math.max(0, S.trip.days.findLastIndex(d => d.date <= date));
 function during() {
-  const t = S.trip, n = now(), i = Math.max(0, t.days.findIndex(d => d.date === n.date)), d = t.days[i];
+  const t = S.trip, n = now(), i = dayAt(n.date), d = t.days[i];
   if (!d) return hero();
-  const timed = d.items.filter(x => x.time), next = timed.find(x => hourOf(x.time) > n.hour), cur = [...timed].reverse().find(x => hourOf(x.time) <= n.hour && (x.end ? hourOf(x.end) > n.hour : true));
+  const timed = d.items.filter(x => x.time), next = timed.find(x => hourOf(x.time) > n.hour), cur = [...timed].reverse().find(x => hourOf(x.time) <= n.hour && (x.end ? until(x) > n.hour : true));
   const focus = cur || next, spent = settle({ ...t, expenses: t.expenses.filter(e => e.date === n.date) }).total / people();
-  const tmr = t.days[i + 1];
+  const tmr = t.days[i + 1], left = d.items.filter(x => !x.time || x === cur || until(x) >= n.hour);
   return html`<section class="hero small"><p>${T(`${dayNumber(n.date)}일째`, `Day ${dayNumber(n.date)}`)} · ${d.city || ''}</p><h1>${d.title}</h1></section>
   ${focus ? html`<section class="card now tap" data-item="${focus.id}">${swatch(hourOf(focus.time), TYPES[focus.type]?.[0])}<p class="sub">${cur ? T('지금', 'Now') : T('다음', 'Next')} · ${focus.time}${focus.end ? `–${focus.end}` : ''}</p><h2>${focus.title}</h2>${focus.note ? html`<p>${focus.note}</p>` : ''}
     ${focus.place?.name ? html`<a class="btn" href="${wayUrl(focus.place)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a>` : ''}
     ${cur && next ? html`<p class="then">${icon('clock')}${next.time} ${next.title}</p>` : ''}</section>` : html`<section class="card"><h2>${T('오늘 일정은 끝났어요', 'That was today')}</h2><p class="sub">${tmr ? T(`내일은 ${tmr.title}`, `Tomorrow: ${tmr.title}`) : ''}</p></section>`}
   ${canEdit() ? html`<div class="duo"><button class="card tap" data-act="record" data-day="${i}">${icon('camera')}<strong>${T('사진 한 장, 한 줄', 'One photo, one line')}</strong></button>
     <button class="card tap" data-act="spend">${icon('wallet')}<strong>${T('쓴 돈 적기', 'Add spending')}</strong><small>${spent ? T(`오늘 1인 ${money(spent, t.currency, true)}`, `Today ${money(spent, t.currency, true)} each`) : ''}</small></button></div>` : ''}
-  <section class="card"><h2>${T('오늘 남은 일정', 'Rest of today')}</h2><ol class="mini">${d.items.filter(x => !x.time || hourOf(x.end || x.time) >= n.hour).map(x => html`<li><button data-item="${x.id}"><time>${x.time || '·'}</time>${x.title}</button></li>`)}</ol><button class="more" data-day="${i}">${T('오늘 전체 보기', 'See the whole day')}</button></section>
+  <section class="card"><h2>${T('오늘 남은 일정', 'Rest of today')}</h2>${left.length ? html`<ol class="mini">${left.map(x => html`<li><button data-item="${x.id}"><time>${x.time || '·'}</time>${x.title}</button></li>`)}</ol>` : html`<p class="sub">${T('남은 일정이 없어요', 'Nothing left for today')}</p>`}<button class="more" data-day="${i}">${T('오늘 전체 보기', 'See the whole day')}</button></section>
   ${t.phrases.length ? html`<button class="card tap line" data-act="phrases">${icon('talk')}<strong>${T('보여 주는 한마디', 'Phrases to show')}</strong>${icon('next')}</button>` : ''}`;
 }
 function after() {
@@ -159,7 +163,7 @@ function after() {
 export function days() {
   const t = S.trip;
   if (!t.days.length) return html`${topbar()}${empty('days', T('아직 일정이 없어요', 'No days yet'))}`;
-  if (S.day == null) { const i = t.days.findIndex(d => d.date === now().date); S.day = Math.max(0, i); }
+  if (S.day == null) S.day = phase() === 'during' ? dayAt(now().date) : 0;
   S.day = Math.min(S.day, t.days.length - 1);
   const d = t.days[S.day], stay = t.stays.find(s => s.checkin <= d.date && d.date < s.checkout);
   return html`${topbar()}<nav class="strip" aria-label="${T('날짜', 'Days')}">${t.days.map((x, i) => html`<button data-day="${i}" aria-current="${i === S.day ? 'true' : 'false'}"><small>${weekday(x.date)}</small>${+x.date.slice(8)}</button>`)}</nav>
@@ -187,11 +191,16 @@ function costBar(e) {
   return html`<div class="stack" aria-hidden="true">${list.map(k => html`<i style="flex:${e[k] / e.total};background:${CATC[k]}"></i>`)}</div>
     <ul class="legend">${list.map(k => html`<li><i style="background:${CATC[k]}"></i>${CATS[k]}<b>${money(e[k], S.trip.currency, true)}</b></li>`)}</ul>`;
 }
+/** Small currencies are quoted per 100 or more, as people do: "100 JPY = 940원", not "1 VND = 0원". */
+function rateText(c, r, home) {
+  const per = [1, 100, 1000, 10000, 100000].find(n => r * n >= (['KRW', 'JPY', 'VND', 'IDR', 'CLP'].includes(home) ? 10 : 1)) || 1;
+  return `${per.toLocaleString()} ${c} = ${money(r * per, home)}`;
+}
 export function moneyView() {
   const t = S.trip, est = estimate(t, people()), s = settle(t), per = s.total / people(), cap = t.budget?.amount;
   const plan = html`<section class="card"><h2>${T('한 사람 예상 비용', 'Estimated per person')}</h2><p class="big">${money(est.total, t.currency, true)}</p>${est.total ? costBar(est) : ''}
     ${cap && canEdit() ? html`<p class="sub">${est.total <= cap ? T(`예산 ${money(cap, t.currency, true)}보다 ${money(cap - est.total, t.currency, true)} 여유 있어요`, `${money(cap - est.total, t.currency, true)} under the ${money(cap, t.currency, true)} budget`) : T(`예산 ${money(cap, t.currency, true)}을 ${money(est.total - cap, t.currency, true)} 넘어요`, `${money(est.total - cap, t.currency, true)} over the ${money(cap, t.currency, true)} budget`)}</p>` : ''}
-    ${Object.keys(t.rates || {}).length ? html`<p class="sub">${Object.entries(t.rates).map(([c, r]) => `1 ${c} = ${money(r, t.currency)}`).join(' · ')}</p>` : ''}</section>`;
+    ${Object.keys(t.rates || {}).length ? html`<p class="sub">${Object.entries(t.rates).map(([c, r]) => rateText(c, r, t.currency)).join(' · ')}</p>` : ''}</section>`;
   if (!canEdit()) return html`${topbar()}<section class="hero small"><h1>${T('돈', 'Money')}</h1></section>${plan}`;
   return html`${topbar()}<section class="hero small"><p>${T('지금까지 함께 쓴 돈', 'Spent together so far')}</p><h1>${money(s.total, t.currency)}</h1>${s.total ? html`<p>${T(`한 사람 ${money(per, t.currency, true)}`, `${money(per, t.currency, true)} each`)}</p>` : ''}</section>
   ${t.members.length < 1 ? html`<section class="card"><p>${T('정산하려면 일행 이름이 필요해요.', 'Add people to split costs.')}</p><button class="btn" data-act="share">${icon('users')}${T('일행 추가', 'Add people')}</button></section>` : ''}
@@ -203,12 +212,15 @@ export function moneyView() {
 
 // ---------- Records ----------
 export function records() {
-  const t = S.trip, by = t.days.map((d, i) => ({ d, i, list: t.journal.filter(j => j.day === d.id) })), has = by.some(x => x.list.length);
+  const t = S.trip, by = t.days.map((d, i) => ({ d, i, list: t.journal.filter(j => j.day === d.id) })),
+    lost = t.journal.filter(j => !t.days.some(d => d.id === j.day)), has = t.journal.length > 0;
+  // The plan may lose a day later; what people wrote on it must not disappear with it.
+  if (lost.length) by.push({ d: { city: T('날짜 없음', 'No day') }, i: null, list: lost });
   return html`${topbar()}<section class="hero small"><p>${T('사진 한 장, 한 줄이면 충분해요', 'One photo and one line is enough')}</p><h1>${T('기록', 'Records')}</h1></section>
   ${has ? html`<button class="card tap line" data-act="studio">${icon('image')}<strong>${T('여행 카드 만들기', 'Make trip cards')}</strong>${icon('next')}</button>` : ''}
   ${!has ? empty('camera', T('여행하면서 하나씩 남겨 보세요. 끝나면 SNS에 올릴 카드로 만들어 드려요.', 'Leave one each day. Afterwards they become cards you can post.')) : ''}
-  ${canEdit() ? html`<div class="acts"><button class="btn" data-act="record" data-day="${Math.max(0, t.days.findIndex(d => d.date === now().date))}">${icon('camera')}${T('기록 남기기', 'Add a record')}</button></div>` : ''}
-  <div class="prints">${by.flatMap(({ d, i, list }) => list.map(j => html`<button class="print" data-journal="${j.id}">${j.photos?.length ? html`<span class="ph" style="aspect-ratio:${j.photos[0].w || 4}/${j.photos[0].h || 5}"><img data-photo="${j.photos[0].id}" alt="">${j.photos.length > 1 ? html`<em>+${j.photos.length - 1}</em>` : ''}</span>` : ''}<small class="pd">${T(`${i + 1}일째`, `Day ${i + 1}`)} · ${d.city || d.title}</small><span class="cap">${j.text}</span><small>${face(j.by, 'xs')}${nameOf(j.by)}${j.private ? icon('lock') : ''}</small></button>`))}</div>`;
+  ${canEdit() ? html`<div class="acts"><button class="btn" data-act="record" data-day="${phase() === 'during' ? dayAt(now().date) : phase() === 'after' ? t.days.length - 1 : 0}">${icon('camera')}${T('기록 남기기', 'Add a record')}</button></div>` : ''}
+  <div class="prints">${by.flatMap(({ d, i, list }) => list.map(j => html`<button class="print" data-journal="${j.id}">${j.photos?.length ? html`<span class="ph" style="aspect-ratio:${+j.photos[0].w || 4}/${+j.photos[0].h || 5}"><img data-photo="${j.photos[0].id}" alt="">${j.photos.length > 1 ? html`<em>+${j.photos.length - 1}</em>` : ''}</span>` : ''}<small class="pd">${i == null ? '' : html`${T(`${i + 1}일째`, `Day ${i + 1}`)} · `}${d.city || d.title || fmtDate(d.date)}</small><span class="cap">${j.text}</span><small>${face(j.by, 'xs')}${nameOf(j.by)}${j.private ? icon('lock') : ''}</small></button>`))}</div>`;
 }
 
 // ---------- More ----------

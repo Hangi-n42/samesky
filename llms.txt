@@ -93,7 +93,7 @@ One JSON object. Fields marked * are required. Leave out what you do not know; d
   "rates": { "EUR": 1700 },                                    1 EUR = 1700 KRW; needed for every other currency you use
   "ratesChecked": "2026-12-25",
   "destination": { "name": "Portugal", "country": "PT", "lat": 38.71, "lon": -9.14, "timezone": "Europe/Lisbon" },   * name
-  "request": { "origin": "ICN", "from": "2027-04-15", "to": "2027-06-30", "nights": 9, "people": 3, "meals": "…", "activities": "…", "pace": "…", "notes": "…" },
+  "request": { "origin": "ICN", "from": "2027-04-15", "to": "2027-06-30", "nights": 9, "people": 3, "meals": "…", "activities": "…", "pace": "…", "notes": "…" },   no budget or other private matters here: view links show it
   "dates": { "start": "2027-06-04", "end": "2027-06-13" },  *
   "budget": { "amount": 3800000 },                             per person; only the group sees it
   "members": ["Haru", "Mint"],                                 first names or nicknames, only if given
@@ -174,7 +174,7 @@ If the site finds a problem, the person will paste back a list of paths and mess
 
 The person may paste their current file with a request, or give you an edit link.
 
-- Keep every `id` you received. New entries need no id. Removing an entry deletes it from the plan.
+- Keep every `id` you received, and `asOf` if the file has it. New entries need no id. Removing an entry deletes it from the plan.
 - Change only what was asked, plus what must move because of it.
 - Send back the whole file, not a fragment, in one ```json code block or as a `.json` file. Not as the page from section 6: that would start a second trip. The person copies it and presses "Apply what I copied" ("복사한 답으로 바꾸기") in the trip.
 - Votes, records, spending and what is ticked off as booked live on the site and survive a change.

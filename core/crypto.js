@@ -16,7 +16,7 @@ export const b64url = bytes => b64(bytes).replace(/\+/g, '-').replace(/\//g, '_'
 export const unb64url = s => unb64(s.replace(/-/g, '+').replace(/_/g, '/'));
 export const random = n => crypto.getRandomValues(new Uint8Array(n));
 
-const sha256 = async b => new Uint8Array(await crypto.subtle.digest('SHA-256', b));
+export const sha256 = async b => new Uint8Array(await crypto.subtle.digest('SHA-256', b));
 hashes.sha256Async = async m => sha256(m);
 hashes.hmacSha256Async = async (k, m) => {
   const key = await crypto.subtle.importKey('raw', k, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -27,7 +27,18 @@ async function pipe(bytes, stream) {
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 }
 export const deflate = b => pipe(b, new CompressionStream('deflate-raw'));
-export const inflate = b => pipe(b, new DecompressionStream('deflate-raw'));
+/** Links and documents come from strangers: a small one must not unpack into gigabytes. */
+export async function inflate(b, max = 40e6) {
+  const from = new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await from.read();
+    if (done) break;
+    if ((size += value.length) > max) { from.cancel().catch(() => {}); throw new Error('too large'); }
+    parts.push(value);
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
 
 async function derive(secret, label) {
   const base = await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveBits']);
@@ -36,8 +47,7 @@ async function derive(secret, label) {
 }
 const aes = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 
-export async function seal(rawKey, bytes) {
-  const iv = random(12);
+export async function seal(rawKey, bytes, iv = random(12)) {
   const out = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(rawKey), bytes));
   const all = new Uint8Array(12 + out.length);
   all.set(iv); all.set(out, 12);
@@ -63,6 +73,8 @@ export function linkHash(keys, { view = false, relays } = {}) {
 }
 export async function keysFromHash(hash) {
   const q = new URLSearchParams(hash.replace(/^#/, ''));
+  // Chat apps like to glue a bracket or a full stop to the end of a link.
+  for (const k of ['e', 'v']) if (q.get(k)) q.set(k, q.get(k).match(/^[\w-]*/)[0]);
   const relays = q.get('r')?.split(',').filter(r => /^wss?:\/\//.test(r));
   try {
     if (q.get('e')) {
@@ -101,4 +113,4 @@ export const unpackJson = async (key, s) => JSON.parse(dec.decode(await inflate(
 
 /** Import links carry the whole plan, for LLMs that cannot reach a relay. */
 export const packLink = async trip => '#i=' + b64url(await deflate(enc.encode(JSON.stringify(trip))));
-export const unpackLink = async hash => dec.decode(await inflate(unb64url(new URLSearchParams(hash.replace(/^#/, '')).get('i'))));
+export const unpackLink = async hash => dec.decode(await inflate(unb64url(hash.match(/#i=([\w-]+)/)[1])));

@@ -5,10 +5,12 @@ import { normalize, FORMAT } from './format.js';
 // record: { k: 'item:d1-1', v: {...} | null, t: clock in ms, by: device id, who: member id }
 const LISTS = { stays: 'stay', flights: 'flight', bookings: 'booking', dateOptions: 'option', packing: 'pack', phrases: 'phrase', sources: 'source', members: 'member' };
 const PRIVATE = new Set(['expense', 'budget']);
+// Anything else at the top level of a file stays out: this record is readable with a view link.
+const META = ['format', 'lang', 'title', 'subtitle', 'currency', 'rates', 'ratesChecked', 'destination', 'request', 'dates'];
 export const kindOf = k => k.split(':')[0];
 export const isPrivate = r => PRIVATE.has(kindOf(r.k)) || !!r.v?.private;
 
-const newer = (a, b) => a.t - b.t || (a.v ? 1 : 0) - (b.v ? 1 : 0) || (a.by > b.by ? 1 : a.by < b.by ? -1 : 0);
+export const newer = (a, b) => a.t - b.t || (a.v ? 1 : 0) - (b.v ? 1 : 0) || (a.by > b.by ? 1 : a.by < b.by ? -1 : 0);
 
 /** Merge incoming records into the map. Returns the changes as { k, before, after }. */
 export function merge(map, incoming) {
@@ -39,10 +41,9 @@ function sorted(v) {
 /** Trip file -> { key: value }. */
 export function tripToValues(input) {
   const t = normalize(input), out = {};
-  const { days, budget, ...meta } = t;
+  const { days, budget } = t, meta = Object.fromEntries(META.filter(k => t[k] !== undefined).map(k => [k, t[k]]));
   for (const [list, kind] of Object.entries(LISTS)) {
     t[list].forEach(({ id, ...v }, i) => { out[`${kind}:${id}`] = { ...v, n: i }; });
-    delete meta[list];
   }
   out.meta = meta;
   if (budget) out.budget = budget;
@@ -53,22 +54,80 @@ export function tripToValues(input) {
   return out;
 }
 
-/** The records to write so that the map matches the trip file. What people added on the site stays. */
-export function diffTrip(map, trip, by, who) {
+/**
+ * A changed plan, ready to compare with the trip it belongs to. LLMs sometimes send entries back without ids: those are matched
+ * by date or name, so votes and records stay attached, and new entries never take an id that was already used.
+ */
+export function fitTo(map, file) {
+  const trip = toTrip(map), taken = new Set([...map.keys()].map(k => k.slice(k.indexOf(':') + 1)));
+  const match = (list, old, fits) => {
+    const used = new Set(list.map(o => o?.id));
+    for (const o of list) {
+      if (!o || typeof o !== 'object' || o.id) continue;
+      const hit = old.find(x => !used.has(x.id) && fits(o, x));
+      if (hit) { o.id = hit.id; used.add(hit.id); }
+    }
+  };
+  const alike = (a, b) => ['title', 'name', 'local', 'url'].some(k => a[k] && a[k] === b[k])
+    || (!!a.start && a.start === b.start && a.end === b.end) || (!!a.from && a.from === b.from && a.to === b.to && a.date === b.date);
+  return normalize(file, { taken, adopt(t) {
+    match(t.days, trip.days, (a, b) => a.date === b.date);
+    match(t.days.flatMap(d => d?.items || []), trip.days.flatMap(d => d.items), alike);
+    for (const list of Object.keys(LISTS)) match(t[list], trip[list], alike);
+  } });
+}
+
+/** What an LLM was given: the values, and the clock each record had. Keep it until the answer comes back. */
+export function snapshot(map, file) {
+  return { values: tripToValues(file), at: Object.fromEntries([...map].map(([k, r]) => [k, r.t])) };
+}
+
+/** Only the fields the file changed since `was`, on top of what is there now. */
+function onTop(now, was, next) {
+  const out = { ...now };
+  for (const f of new Set([...Object.keys(was), ...Object.keys(next)])) {
+    if (same(was[f], next[f])) continue;
+    if (next[f] === undefined) delete out[f]; else out[f] = next[f];
+  }
+  return out;
+}
+
+/**
+ * The records to write so that the map matches the trip file. What people added on the site stays.
+ * `base`: the snapshot the LLM was given. With it, only what the LLM changed is applied, so edits friends made meanwhile survive.
+ * `asOf`: the clock when the file was taken; without a base, anything newer is left alone.
+ */
+export function diffTrip(map, trip, by, who, { base, asOf = trip.asOf } = {}) {
   const next = tripToValues(trip), t = clock(map), out = [];
   const planKinds = new Set(['meta', 'day', 'item', ...Object.values(LISTS)]);
-  for (const [k, v] of Object.entries(next)) {
+  const later = r => !base && asOf > 0 && r.t > asOf;
+  if (base) {
+    for (const [k, v] of Object.entries(next)) {
+      const have = map.get(k), was = base.values[k];
+      if (was && same(was, v)) continue;
+      const to = have?.v && was ? onTop(have.v, was, v) : v;
+      if (have?.v && ['booking', 'pack'].includes(kindOf(k))) { delete to.done; if (have.v.done) to.done = have.v.done; }
+      if (!have?.v || !same(have.v, to)) out.push({ k, v: to, t, by, who });
+    }
+  } else for (const [k, v] of Object.entries(next)) {
     const have = map.get(k);
+    if (have && later(have)) continue;
     // Whether something is booked or packed is decided by people, not by a re-plan.
     const keep = have?.v && ['booking', 'pack'].includes(kindOf(k)) ? { ...v, done: have.v.done } : v;
     // Things added on the site carry no position; gaining one in a round trip is not a change.
     if (have?.v && have.v.n === undefined) delete keep.n;
     if (!have?.v || !same(have.v, keep)) out.push({ k, v: keep, t, by, who });
   }
+  const gone = new Set();
   for (const [k, r] of map) {
     const kind = kindOf(k);
-    if (r.v && planKinds.has(kind) && !(k in next) && kind !== 'member') out.push({ k, v: null, t, by, who });
+    if (!r.v || !planKinds.has(kind) || k in next || kind === 'member' || kind === 'meta' || later(r)) continue;
+    if (base && (!(k in base.values) || base.at[k] !== r.t)) continue; // added or edited since
+    gone.add(k);
   }
+  // A day that still holds something a friend added stays, or that stop would vanish with it.
+  for (const [k, r] of map) if (kindOf(k) === 'item' && r.v && !gone.has(k) && !(k in next)) gone.delete('day:' + r.v.day);
+  for (const k of gone) out.push({ k, v: null, t, by, who });
   return out;
 }
 
@@ -77,7 +136,7 @@ const byTime = (a, b) => (a.time && b.time ? a.time.localeCompare(b.time) : 0) |
 
 /** The bag of records -> one nested object the screens can read. */
 export function toTrip(map) {
-  const g = {};
+  const g = Object.create(null);
   for (const [k, r] of map) {
     if (!r.v) continue;
     const at = k.indexOf(':');
@@ -99,19 +158,37 @@ export function toTrip(map) {
   trip.journal = (g.journal || []).sort((a, b) => (a.at || a._t) - (b.at || b._t));
   trip.expenses = (g.expense || []).sort((a, b) => String(b.date).localeCompare(String(a.date)) || b._t - a._t);
   trip.budget = g.budget?.[0] || null;
-  trip.votes = {};
-  for (const v of g.vote || []) { const [item, member] = v.id.split('~'); (trip.votes[item] ||= {})[member] = v.v; }
+  trip.votes = Object.create(null);
+  for (const v of g.vote || []) { const [item, member] = v.id.split('~'); (trip.votes[item] ||= Object.create(null))[member] = v.v; }
   return trip;
 }
 
 /** Back to a clean trip file: for the LLM round trip, backups and the CLI. */
 export function toFile(trip, { withPrivate = false } = {}) {
   const strip = ({ _t, _who, n, day, ...v }) => v;
-  const { days, journal, expenses, votes, budget, ...rest } = trip;
-  const out = { format: FORMAT, ...rest };
+  const { days, budget } = trip, out = { format: FORMAT };
+  for (const k of META) if (trip[k] !== undefined) out[k] = trip[k];
   for (const list of Object.keys(LISTS)) { out[list] = trip[list].map(strip); if (!out[list].length) delete out[list]; }
   out.days = days.map(({ items, ...d }) => ({ ...strip(d), items: items.map(strip) }));
   if (withPrivate && budget) { const { id, ...b } = strip(budget); out.budget = b; }
+  return out;
+}
+
+/** Records, spending and votes from a backup file ("Save as a file"), for a new trip. Only known fields get through. */
+export function restoreRecords(file, by, t = Date.now()) {
+  const out = [], id = v => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : undefined), str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+  if (!file.photos || typeof file.photos !== 'object') return out; // only backups carry this; an LLM's file does not
+  const add = (kind, v, who) => out.push({ k: kind, v: JSON.parse(JSON.stringify(v)), t, by, who });
+  for (const j of Array.isArray(file.journal) ? file.journal : []) {
+    if (!id(j?.id)) continue;
+    const photos = (Array.isArray(j.photos) ? j.photos : []).filter(p => id(p?.id) && /^[\w-]{43}$/.test(p.key)).map(p => ({ id: p.id, key: p.key, w: +p.w || 4, h: +p.h || 5, parts: +p.parts || 1 }));
+    add('journal:' + j.id, { day: id(j.day), text: str(j.text, 2000) || '', photos, private: j.private ? true : undefined, by: id(j.by), at: Number.isFinite(j.at) ? j.at : undefined }, id(j.by));
+  }
+  for (const e of Array.isArray(file.expenses) ? file.expenses : []) {
+    if (!id(e?.id) || !(e.amount > 0) || !id(e.paidBy)) continue;
+    add('expense:' + e.id, { title: str(e.title, 200) || '', amount: +e.amount, currency: str(e.currency, 3), paidBy: e.paidBy, split: Array.isArray(e.split) ? e.split.filter(id) : undefined, date: str(e.date, 10) }, e.paidBy);
+  }
+  for (const [item, votes] of Object.entries(file.votes || {})) for (const m of Object.keys(votes || {})) if (id(item) && id(m)) add(`vote:${item}~${m}`, { v: 1 }, m);
   return out;
 }
 
@@ -125,14 +202,18 @@ export function ownDocs(map, by) {
       if (!PRIVATE.has(kindOf(r.k))) open.push({ k: r.k, v: null, t: r.t, by: r.by }); // viewers see it disappear
     } else open.push(r);
   }
-  return { open, priv };
+  // A fixed order, so two tabs of one device write the same documents.
+  const order = (a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
+  return { open: open.sort(order), priv: priv.sort(order) };
 }
 
-export function chunk(records, max = 60000) {
+const utf8 = new TextEncoder();
+/** Counted in bytes, so that a chunk fits a 64 kB event even in Korean and even if it hardly compresses. */
+export function chunk(records, max = 46000) {
   const out = [[]];
   let size = 0;
   for (const r of records) {
-    const n = JSON.stringify(r).length;
+    const n = utf8.encode(JSON.stringify(r)).length;
     if (size + n > max && out.at(-1).length) { out.push([]); size = 0; }
     out.at(-1).push(r); size += n;
   }

@@ -1,6 +1,6 @@
 // Talks to a handful of public relays. Each holds the same encrypted documents; any one of them is enough.
-import { keysFromSecret, docTag, signEvent, verifyEvent, packJson, unpackJson, b64, unb64, seal, open } from './crypto.js';
-import { ownDocs, chunk } from './records.js';
+import { keysFromSecret, docTag, signEvent, verifyEvent, packJson, unpackJson, b64, unb64, seal, open, sha256 } from './crypto.js';
+import { ownDocs, chunk, isPrivate, newer } from './records.js';
 
 // All five accepted 60 kB events without an account when checked on 2026-12-25 (npm run relays checks again).
 export const RELAYS = ['wss://relay.primal.net', 'wss://nos.lol', 'wss://offchain.pub', 'wss://nostr.mom', 'wss://relay.snort.social'];
@@ -62,11 +62,31 @@ export class Relay {
  */
 export class Sync {
   constructor(trip, hooks) {
-    Object.assign(this, { trip, hooks, relays: [], pending: new Set(), heard: false, checking: Promise.resolve() });
+    Object.assign(this, { trip, hooks, relays: [], pending: new Set(), heard: false, docs: {}, marks: {}, fetching: new Map(), slots: 0, line: [] });
+    this.checking = this.load().catch(() => {});
     this.urls = trip.relays?.length ? trip.relays : RELAYS;
   }
   start() { this.relays = this.urls.map(u => new Relay(u, { open: r => this.opened(r), close: () => this.hooks.status() })); }
-  stop() { for (const r of this.relays) r.close(); clearTimeout(this.timer); }
+  /** Open the documents this device already holds: what was written needs no second write, and scrub() can look inside. */
+  async load() {
+    const { keys, device, events } = this.trip;
+    this.own = new Set();
+    if (keys.canEdit) for (const name of ['open', 'priv']) for (let i = 0; i < 40; i++) this.own.add(await docTag(keys, `${name}|${device}|${i}`));
+    for (const [d, e] of Object.entries(events)) await this.unpack(d, e);
+  }
+  async unpack(d, e) {
+    const { keys } = this.trip;
+    let list = null, open = true;
+    try { list = await unpackJson(keys.open, e.content); } catch {
+      open = false;
+      if (keys.priv) try { list = await unpackJson(keys.priv, e.content); } catch { /* not ours to read */ }
+    }
+    if (!Array.isArray(list)) list = null;
+    if (open && list) this.docs[d] = { e, list }; else delete this.docs[d];
+    if (list && this.own.has(d)) this.marks[d] = JSON.stringify(list);
+    return list;
+  }
+  stop() { this.stopped = true; for (const r of this.relays) r.close(); clearTimeout(this.timer); }
   wake() { for (const r of this.relays) if (!r.up && r.ws?.readyState !== 0) { r.tries = 0; r.connect(); } }
   get online() { return this.relays.filter(r => r.up).length; }
 
@@ -82,7 +102,7 @@ export class Sync {
         this.hooks.status();
         // Heal: hand the relay anything we hold that it lost or never got. Viewers can do this too; events are already signed.
         for (const [d, e] of Object.entries(this.trip.events)) if ((has.get(d) || 0) < e.created_at) this.put(relay, e);
-        if (this.dirty) this.flush();
+        if (this.dirty) this.flush(); else this.scrub();
       });
   }
   receive(e) { this.checking = this.checking.then(() => this.read(e)).catch(() => {}); }
@@ -90,18 +110,19 @@ export class Sync {
     const { keys, events } = this.trip, d = e.tags.find(x => x[0] === 'd')[1];
     if (events[d] && (events[d].created_at > e.created_at || events[d].id === e.id)) return;
     if (!await verifyEvent(e, keys.pub)) return;
-    let doc = null;
-    try { doc = await unpackJson(keys.open, e.content); } catch {
-      if (keys.priv) try { doc = await unpackJson(keys.priv, e.content); } catch { /* not ours to read */ }
-    }
+    const doc = await this.unpack(d, e);
+    if (this.stopped) return;
+    if (events[d]) this.pending.delete(events[d].id);
     events[d] = e;
-    if (Array.isArray(doc)) this.hooks.records(doc);
+    if (doc) this.hooks.records(doc);
     this.hooks.save();
+    // Someone cleaned our document (see scrub) or hid something we wrote: check that ours still says what it should.
+    if (keys.canEdit && (this.own.has(d) || doc?.some(r => r?.v === null))) this.changed();
   }
-  async put(relay, e) {
+  async put(relay, e, tries = 0) {
     const r = await relay.publish(e);
     if (r.ok || /duplicate|have newer/i.test(r.why)) { this.pending.delete(e.id); this.hooks.status(); return true; }
-    if (/rate/i.test(r.why)) setTimeout(() => this.put(relay, e), 15000 + Math.random() * 15000);
+    if (tries < 6 && /rate|timeout/i.test(r.why)) setTimeout(() => { if (!this.stopped && Object.values(this.trip.events).includes(e)) this.put(relay, e, tries + 1); }, 15000 * (tries + 1) + Math.random() * 15000);
     return false;
   }
 
@@ -120,25 +141,50 @@ export class Sync {
           const list = parts[i] || [];
           if (!list.length && !old) continue;
           const mark = JSON.stringify(list);
-          if (this.marks?.[d] === mark) continue;
+          if (this.marks[d] === mark) continue;
           const e = await signEvent(keys, { d, type: 'doc', content: await packJson(key, list), after: old?.created_at });
-          (this.marks ||= {})[d] = mark;
-          if (old) this.pending.delete(old.id);
-          events[d] = e; this.pending.add(e.id);
-          for (const r of this.relays) if (r.up) this.put(r, e);
+          if (name === 'open') this.docs[d] = { e, list };
+          this.marks[d] = mark;
+          this.replace(d, e);
         }
       }
+      await this.scrub();
       this.hooks.save();
     } finally {
       this.flushing = false; this.hooks.status();
       if (this.again) { this.again = false; this.flush(); }
     }
   }
-  get saved() { return !this.dirty && !this.pending.size; }
+  replace(d, e) {
+    const { events } = this.trip;
+    if (events[d]) this.pending.delete(events[d].id);
+    events[d] = e; this.pending.add(e.id);
+    for (const r of this.relays) if (r.up) this.put(r, e);
+  }
+  /**
+   * When something is made private or deleted, the document of the device that first wrote it still holds the old text, and a view
+   * link could decrypt it. Every editor can sign, so whoever notices takes the old text out.
+   */
+  async scrub() {
+    const { keys, records } = this.trip;
+    if (!keys.canEdit) return;
+    for (const [d, doc] of Object.entries(this.docs)) {
+      if (this.own.has(d)) continue; // flush() writes our own
+      const list = doc.list.filter(r => { const now = records.get(r?.k); return !(r?.v && now && newer(now, r) > 0 && (!now.v || isPrivate(now))); });
+      if (list.length === doc.list.length) continue;
+      const e = await signEvent(keys, { d, type: 'doc', content: await packJson(keys.open, list), after: doc.e.created_at });
+      if (this.docs[d] !== doc) continue; // a newer one arrived meanwhile and is looked at next time
+      this.docs[d] = { e, list };
+      this.replace(d, e);
+      this.hooks.save();
+    }
+  }
+  get saved() { return !this.dirty && !this.flushing && !this.pending.size; }
 
   /** Photos travel as encrypted pieces under a key that sits in the journal record. */
   async putPhoto(id, key, bytes) {
-    const sealed = await seal(key, bytes), list = [];
+    // The key belongs to this one photo, so a fixed nonce is safe, and pieces from two attempts fit together.
+    const sealed = await seal(key, bytes, (await sha256(bytes)).subarray(0, 12)), list = [];
     for (let i = 0, n = 0; i < sealed.length; i += PART, n++) {
       list.push(await signEvent(this.trip.keys, { d: await docTag(this.trip.keys, `photo|${id}|${n}`), type: 'pic', content: b64(sealed.subarray(i, i + PART)) }));
     }
@@ -148,19 +194,35 @@ export class Sync {
     }));
     return { parts: list.length, kept: each.filter(Boolean).length };
   }
-  async getPhoto({ id, key, parts }) {
+  getPhoto(p) {
+    if (!this.fetching.has(p.id)) this.fetching.set(p.id, this.turn(() => this.fetchPhoto(p)).finally(() => this.fetching.delete(p.id)));
+    return this.fetching.get(p.id);
+  }
+  /** Relays refuse a connection that asks for dozens of things at once. */
+  async turn(f) {
+    if (this.slots >= 4) await new Promise(r => this.line.push(r)); else this.slots++;
+    try { return await f(); } finally { const go = this.line.shift(); if (go) go(); else this.slots--; }
+  }
+  async fetchPhoto({ id, key, parts }) {
+    if (!(parts >= 1 && parts <= 60)) return null;
     const tags = await Promise.all(Array.from({ length: parts }, (_, i) => docTag(this.trip.keys, `photo|${id}|${i}`)));
     const have = new Map();
-    for (const r of this.relays.filter(x => x.up)) {
-      const { events } = await r.query({ authors: [this.trip.keys.pub], kinds: [30078], '#d': tags.filter(t => !have.has(t)) });
-      for (const e of events) if (await verifyEvent(e, this.trip.keys.pub)) have.set(e.tags.find(x => x[0] === 'd')[1], unb64(e.content));
-      if (have.size === tags.length) break;
+    const join = async from => {
+      if (from.size < tags.length) return null;
+      const all = new Uint8Array(tags.reduce((n, t) => n + from.get(t).length, 0));
+      let at = 0;
+      for (const t of tags) { all.set(from.get(t), at); at += from.get(t).length; }
+      return open(key, all).catch(() => null);
+    };
+    for (const r of this.relays) {
+      if (!r.up || this.stopped) continue;
+      const { events } = await r.query({ authors: [this.trip.keys.pub], kinds: [30078], '#d': tags }), here = new Map();
+      for (const e of events) if (await verifyEvent(e, this.trip.keys.pub)) here.set(e.tags.find(x => x[0] === 'd')[1], unb64(e.content));
+      for (const [t, b] of here) if (!have.has(t)) have.set(t, b);
+      const got = await join(here) || await join(have);
+      if (got) return got;
     }
-    if (have.size < tags.length) return null;
-    const all = new Uint8Array(tags.reduce((n, t) => n + have.get(t).length, 0));
-    let at = 0;
-    for (const t of tags) { all.set(have.get(t), at); at += have.get(t).length; }
-    return open(key, all);
+    return null;
   }
 }
 

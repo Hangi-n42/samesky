@@ -15,5 +15,6 @@ export const putTrip = t => run('trips', 'readwrite', s => s.put(t));
 export const dropTrip = id => run('trips', 'readwrite', s => s.delete(id));
 export const getPhoto = id => run('photos', 'readonly', s => s.get(id));
 export const putPhoto = (id, bytes) => run('photos', 'readwrite', s => s.put(bytes, id));
+export const dropPhoto = id => run('photos', 'readwrite', s => s.delete(id));
 /** Ask the browser not to clear this under storage pressure. */
 export const persist = () => navigator.storage?.persist?.().catch(() => {});

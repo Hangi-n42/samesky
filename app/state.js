@@ -1,8 +1,8 @@
 // The open trip and everything that changes it.
 import * as DB from './db.js';
 import { T, toast, today, lang } from './lib.js';
-import { merge, clock, diffTrip, toTrip, toFile, isPrivate } from '../core/records.js';
-import { keysFromSecret, newSecret, b64url, unb64url, random, linkHash } from '../core/crypto.js';
+import { merge, clock, diffTrip, toTrip, toFile, isPrivate, fitTo, snapshot, tripToValues, restoreRecords } from '../core/records.js';
+import { keysFromSecret, newSecret, b64url, unb64, unb64url, random, linkHash } from '../core/crypto.js';
 import { Sync } from '../core/sync.js';
 import { normalize, addDays, daysBetween } from '../core/format.js';
 
@@ -14,6 +14,8 @@ const channel = 'BroadcastChannel' in window ? new BroadcastChannel('samesky') :
 
 const uid = (p = '') => p + b64url(random(8)).replace(/[-_]/g, 'x');
 export const canEdit = () => !!S.cur && (S.cur.demo || S.cur.keys.canEdit);
+/** A trip can be drawn once both its days and its dates have arrived. */
+export const ready = () => !!(S.trip?.days.length && S.trip.dates?.start && S.trip.dates.end);
 export const me = () => S.trip?.members.find(m => m.id === S.cur?.me) || null;
 
 let timer;
@@ -28,7 +30,7 @@ async function saveNow() {
   if (!c || c.demo) return;
   await DB.putTrip({
     id: c.id, secret: c.keys.secret, view: c.keys.canEdit ? null : { pub: c.keys.pub, open: c.keys.open }, device: c.device, me: c.me, relays: c.relays,
-    records: [...c.records.values()], events: c.events, log: c.log, dirty: S.sync ? !S.sync.saved : c.dirty, uploads: c.uploads, opened: Date.now(),
+    records: [...c.records.values()], events: c.events, log: c.log, since: c.since, base: c.base, dirty: S.sync ? !S.sync.saved : c.dirty, uploads: c.uploads, opened: Date.now(),
     title: S.trip.title, dates: S.trip.dates,
   }).catch(() => toast(T('이 기기에 저장할 자리가 부족해요', 'This device is out of storage')));
   channel?.postMessage({ id: c.id, device: c.device });
@@ -37,6 +39,8 @@ addEventListener('pagehide', saveNow);
 
 function remember(changes) {
   const c = S.cur;
+  // What was already in the trip when this device first opened it is an arrival, not a change.
+  changes = changes.filter(ch => ch.before || !(ch.after.t < c.since));
   for (const ch of changes) if (ch.before || ch.after.v) c.log.unshift({ k: ch.k, before: ch.before?.v || null, after: ch.after.v, t: ch.after.t, who: ch.after.who });
   c.log.length = Math.min(c.log.length, 80);
 }
@@ -50,20 +54,26 @@ function apply(records, why) {
   return changes.length;
 }
 
+let opening = 0;
 export async function openTrip(keys, { me: who } = {}) {
   await closeTrip();
+  const mine = ++opening;
   const id = keys.pub, old = await DB.getTrip(id).catch(() => null);
   if (!keys.canEdit && old?.secret) keys = { ...(await keysFromSecret(old.secret)), relays: keys.relays }; // this device already has the edit link
-  S.cur = {
+  if (mine !== opening) return null; // another trip was opened in the meantime
+  const c = S.cur = {
     id, keys, device: old?.device || uid(), me: who || old?.me || null, relays: keys.relays || old?.relays || null,
-    records: new Map((old?.records || []).map(r => [r.k, r])), events: old?.events || {}, log: old?.log || [], uploads: old?.uploads || [], dirty: old?.dirty,
+    records: new Map((old?.records || []).map(r => [r.k, r])), events: old?.events || {}, log: old?.log || [], since: old ? old.since || 0 : Date.now(), base: old?.base || null, uploads: old?.uploads || [], dirty: old?.dirty,
   };
   S.trip = toTrip(S.cur.records);
   S.view = 'home'; S.day = null;
-  S.sync = new Sync(S.cur, { records: l => apply(l, 'sync'), status: () => emit('status'), save: store });
+  // Late answers must never land in a trip that was opened after this one.
+  const live = f => (...a) => { if (S.cur === c) f(...a); };
+  S.sync = new Sync(c, { records: live(l => apply(l, 'sync')), status: live(() => emit('status')), save: live(store) });
   S.sync.start();
   if (S.cur.dirty && keys.canEdit) S.sync.changed();
   sendPhotos();
+  return { fresh: !old };
 }
 export async function closeTrip() { if (S.cur) await saveNow(); S.sync?.stop(); S.sync = null; S.cur = null; S.trip = null; for (const u of S.blobs.values()) URL.revokeObjectURL(u); S.blobs.clear(); }
 
@@ -76,18 +86,36 @@ export async function createTrip(file, name) {
   if (name && !mine) trip.members.push({ id: who, name });
   S.cur.me = name ? (mine?.id || who) : null;
   apply(diffTrip(S.cur.records, trip, S.cur.device, S.cur.me), 'edit');
+  const back = restoreRecords(file, S.cur.device);
+  if (back.length) {
+    apply(back, 'edit');
+    for (const p of back.flatMap(r => r.v.photos || [])) {
+      const b = file.photos[p.id];
+      if (typeof b === 'string') try { await DB.putPhoto(p.id, unb64(b)); S.cur.uploads.push(p); } catch { /* a damaged photo does not stop the rest */ }
+    }
+  }
+  S.cur.log = [];
   S.sync.changed(50);
   await saveNow();
+  sendPhotos();
   DB.persist();
   return linkHash(keys);
 }
 export function openDemo(file, extra) {
-  S.sync?.stop(); S.sync = null;
+  opening++; S.sync?.stop(); S.sync = null;
   S.cur = { id: 'demo', demo: true, keys: { canEdit: true }, device: 'demo', me: 'm1', records: new Map(), events: {}, log: [], uploads: [] };
   merge(S.cur.records, diffTrip(new Map(), file, 'demo', 'm1'));
   merge(S.cur.records, extra);
   S.trip = toTrip(S.cur.records);
   S.view = 'home'; S.day = null;
+}
+
+/** Forget the open trip on this device, photos included. */
+export async function forget() {
+  const id = S.cur.id, photos = S.trip.journal.flatMap(j => j.photos || []);
+  await closeTrip();
+  await DB.dropTrip(id);
+  for (const p of photos) await DB.dropPhoto(p.id).catch(() => {});
 }
 
 /** Write one record. v = null deletes it. */
@@ -97,19 +125,26 @@ export function write(k, v, quiet) {
   apply([{ k, v, t: clock(c.records), by: c.device, who: c.me }], quiet ? 'quiet' : 'edit');
   S.sync?.changed();
 }
-/** Change some fields and keep the rest as they are now, not as they were when a form was opened. */
-export function patch(k, part) {
-  const have = S.cur.records.get(k)?.v || {}, v = { ...have, ...part };
+/** Change some fields and keep the rest as they are now. `was`: the values the form opened with; fields left as they were are not written. */
+export function patch(k, part, was) {
+  const have = S.cur.records.get(k)?.v || {}, v = { ...have };
+  for (const f of Object.keys(part)) if (!was || JSON.stringify(part[f] || null) !== JSON.stringify(was[f] || null)) v[f] = part[f];
   for (const f of Object.keys(v)) if (v[f] === undefined || v[f] === '') delete v[f];
   write(k, v);
 }
 export const add = (kind, v) => { const id = uid(); write(`${kind}:${id}`, v); return id; };
 export function replan(file) {
-  const c = S.cur, list = diffTrip(c.records, normalize(file), c.device, c.me);
+  const c = S.cur, list = planChanges(file);
+  // The AI may answer again in the same chat; it then starts from what it just sent.
+  if (c.base && !file.asOf) c.base = { values: tripToValues(file), at: { ...c.base.at, ...Object.fromEntries(list.map(r => [r.k, r.t])) } };
   apply(list, 'edit'); S.sync?.changed();
   return list.length;
 }
-export const planChanges = file => diffTrip(S.cur.records, normalize(file), 'x').filter(r => r.k !== 'meta' || true);
+export const planChanges = file => diffTrip(S.cur.records, file, S.cur.device, S.cur.me, { base: file.asOf ? null : S.cur.base });
+/** `file`, with the ids of this trip. */
+export const fit = file => fitTo(S.cur.records, file);
+/** The plan to paste into an AI. What it was given is remembered, so that friends' edits made meanwhile are not undone by the answer. */
+export function planForAi() { const f = planFile(); S.cur.base = snapshot(S.cur.records, f); store(); return f; }
 export function undo(entry) { write(entry.k, entry.before); }
 export function join(id, name) {
   if (!id) id = add('member', { name });
@@ -119,15 +154,18 @@ export const planFile = opts => toFile(S.trip, opts);
 
 /** A new edit link for the same trip. The old link stops receiving changes. */
 export async function rotate() {
-  const old = [...S.cur.records.values()], meId = S.cur.me, photos = S.trip.journal.flatMap(j => j.photos || []);
+  const from = S.cur.id, relays = S.cur.relays, old = [...S.cur.records.values()], meId = S.cur.me, photos = S.trip.journal.flatMap(j => j.photos || []);
   const bytes = (await Promise.all(photos.map(async p => ({ p, b: await photoBytes(p) })))).filter(x => x.b);
-  const keys = await keysFromSecret(newSecret());
+  const keys = { ...await keysFromSecret(newSecret()), relays };
   await openTrip(keys, { me: meId });
   const t = Date.now();
   apply(old.map(r => ({ ...r, by: S.cur.device, t: Math.max(r.t, t) })), 'edit');
   S.cur.uploads = bytes.map(x => x.p);
-  S.sync.changed(50); sendPhotos();
-  return linkHash(keys);
+  S.sync.changed(50);
+  await saveNow();
+  await DB.dropTrip(from); // or the list would show the trip twice, and edits could go to the old link
+  sendPhotos();
+  return linkHash(keys, { relays });
 }
 
 // ---- time ----
@@ -159,7 +197,9 @@ export async function preparePhoto(file) {
   for (let q = 0.86; ; q -= 0.1) {
     const k = Math.min(1, side / Math.max(bmp.width, bmp.height));
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); // JPEG has no transparency
+    g.drawImage(bmp, 0, 0, c.width, c.height);
     blob = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
     if (blob.size <= 230000 || side < 900) break;
     if (q < 0.6) { side = Math.round(side * 0.8); q = 0.86; }
@@ -182,10 +222,10 @@ async function sendPhotos() {
       const r = bytes ? await sync.putPhoto(p.id, unb64url(p.key), bytes) : { kept: 1 };
       if (r.kept) { c.uploads.shift(); store(); emit('status'); tries = 0; } else { tries++; await new Promise(x => setTimeout(x, 6000)); }
     }
-  } finally { sending = false; }
+  } finally { sending = false; if (S.cur && S.cur !== c) sendPhotos(); }
 }
 export async function photoBytes(p) {
-  if (p.src) return new Uint8Array(await (await fetch(p.src)).arrayBuffer());
+  if (p.src && S.cur.demo) return new Uint8Array(await (await fetch(p.src)).arrayBuffer());
   const have = await DB.getPhoto(p.id).catch(() => null);
   if (have) return have;
   const got = await S.sync?.getPhoto({ ...p, key: unb64url(p.key) }).catch(() => null);
@@ -193,7 +233,7 @@ export async function photoBytes(p) {
   return got;
 }
 export async function photoUrl(p) {
-  if (p.src) return p.src;
+  if (p.src && S.cur.demo) return p.src;
   if (S.blobs.has(p.id)) return S.blobs.get(p.id);
   const b = await photoBytes(p);
   if (!b) return null;

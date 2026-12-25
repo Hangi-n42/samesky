@@ -273,3 +273,38 @@ test('a re-plan does not touch what people marked as booked', () => {
   merge(map, diffTrip(map, { ...file, stays: [{ ...file.stays[0], note: 'new' }] }, 'a'));
   assert.equal(toTrip(map).stays[0].booked, 'x'); assert.equal(toTrip(map).stays[0].note, 'new');
 });
+
+test('booking details: one record per booking, found from the plan, never in the open', async () => {
+  const { receiptId, receiptOf, targetsOf, stopOf, bookedStops, neededOn, paidFor } = await import('../core/receipts.js');
+  const file = { ...tiny(), members: [{ id: 'm1', name: 'Haru' }, { id: 'm2', name: 'Mint' }], stays: [{ id: 's1', name: 'Inn', checkin: '2027-05-10', checkout: '2027-05-11' }],
+    flights: [{ id: 'f1', from: 'ICN', to: 'LIS', date: '2027-05-10', time: '11:30' }, { id: 'f2', from: 'LIS', to: 'ICN', date: '2027-05-11' }],
+    bookings: [{ id: 'b1', title: 'Flights' }, { id: 'b2', title: 'Old Tower tickets' }, { id: 'b3', title: 'Dinner cruise' }] };
+  file.days[1].items = [{ id: 'x', type: 'sight', title: 'Old Tower', time: '15:00' }];
+  const map = new Map(); merge(map, diffTrip(map, file, 'a'));
+  const put = (k, v, by = 'a', t = Date.now() + 5) => merge(map, [{ k, v, t, by, who: 'm1' }]);
+  let t = toTrip(map);
+  assert.deepEqual(targetsOf(t, t.bookings[0]), [['flight:f1', 'flight:f2']], 'there and back is one booking');
+  assert.equal(stopOf(t, t.bookings[1]).it.id, 'x'); assert.equal(stopOf(t, t.bookings[2]), null);
+  const fly = receiptId(['flight:f1', 'flight:f2']);
+  // Two people fill in the same booking at once: one record, one payment.
+  for (const by of ['a', 'b']) { put('receipt:' + fly, { for: ['flight:f1', 'flight:f2'], code: 'SECRET1', name: 'ICN', private: true }, by, 9e12); put('expense:' + fly, { title: 'fares', amount: 900, currency: 'KRW', paidBy: 'm1' }, by, 9e12); }
+  put('receipt:booking_b2', { for: ['booking:b2'], code: 'SECRET2', private: true }); put('receipt:stay_s1', { for: ['stay:s1'], code: 'SECRET3', private: true });
+  t = toTrip(map);
+  assert.equal(settle(t).total, 900); assert.equal(paidFor(t, receiptOf(t, ['flight:f2'])).amount, 900);
+  assert.deepEqual(neededOn(t, '2027-05-10').map(x => x.r.code), ['SECRET1', 'SECRET3']);
+  assert.deepEqual(neededOn(t, '2027-05-11').map(x => [x.r.code, x.time]), [['SECRET2', '15:00'], ['SECRET1', '']]);
+  assert.equal(bookedStops(t).get('x').booked, false); put('booking:b2', { ...map.get('booking:b2').v, done: true }); assert.equal(bookedStops(toTrip(map)).get('x').booked, true);
+  // Not in what a view link reads, not in what an AI gets, and still private after a backup comes back.
+  const all = by => JSON.stringify(ownDocs(map, by).open);
+  assert.ok(!/SECRET|receipt|fares/.test(all('a') + all('b')));
+  assert.ok(!/SECRET|receipt|fares/.test(JSON.stringify([toFile(t), toFile(t, { withPrivate: true })])));
+  const back = new Map(), saved = { ...toFile(t), receipts: t.receipts, expenses: t.expenses, photos: {} };
+  merge(back, diffTrip(back, saved, 'c')); merge(back, restoreRecords(saved, 'c'));
+  assert.equal(receiptOf(toTrip(back), ['stay:s1']).code, 'SECRET3'); assert.equal(settle(toTrip(back)).total, 900);
+  assert.ok(!/SECRET|receipt|fares/.test(JSON.stringify(ownDocs(back, 'c').open)));
+  // An older copy of the site knows only the `private` mark; every receipt must carry it.
+  assert.ok(toTrip(back).receipts.every(r => r.private));
+  // The plan loses the stay: what was written down stays.
+  const less = toFile(t); delete less.stays; merge(map, diffTrip(map, less, 'a'));
+  assert.equal(toTrip(map).stays.length, 0); assert.equal(toTrip(map).receipts.length, 3);
+});

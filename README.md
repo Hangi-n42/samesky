@@ -8,6 +8,7 @@
 
 1. **Hand it to your AI.** Say where, roughly when (a week to six months) and what you like. Claude, ChatGPT or any other assistant reads [the guide](llms.txt), compares dates by price, weather and crowds, and plans the days.
 2. **Open it and plan together.** Your AI hands you a button or a link. Press it and the trip has its own page. (An AI that can only write text? Copy its answer and press one button on the site.) Send the link. Friends type a name and start editing: stops, votes, bookings, spending.
+   Booked something? Keep the code and what you paid right there. The code comes up on the day you need it, and the payment is part of the settling up.
    Flights and stays open booking sites with your dates and head count filled in. Come back and one tap marks it booked.
 3. **Keep it.** One photo and one line a day. Afterwards, download cards sized for posts and stories.
 
@@ -28,7 +29,7 @@ node tools/samesky.mjs help
 ## Good to know
 
 - No account, no API key, no server of ours. Trips are encrypted on your device and copied to several public relays. [How it works and what it does not protect against](docs/how-it-works.md)
-- The edit link is the key to your trip. Send it only to the people going. Use the view link for everyone else: it hides spending and private records.
+- The edit link is the key to your trip. Send it only to the people going. Use the view link for everyone else: it hides spending, booking codes and private records.
 - Works offline after the first visit. Location data is removed from photos.
 - Prices and opening hours come from your AI. Each price says whether it was read on a page or estimated. Check before you book.
 - Public relays do not promise to keep data forever. Save important trips as a file (More, Language, backup, storage).

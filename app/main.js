@@ -9,7 +9,8 @@ import { check, extractTrip, normalize, estimate, ITEM_TYPES, addDays } from '..
 import { keysFromHash, linkHash, unpackLink } from '../core/crypto.js';
 import { kindOf } from '../core/records.js';
 import { RELAYS } from '../core/sync.js';
-import { tickets, bookedKey, stateOf, coveredBy, coveringOf, partsOf, finished } from '../core/booking.js';
+import { tickets, bookedKey, stateOf, coveredBy, coveringOf, partsOf, finished, refOf, partOf } from '../core/booking.js';
+import { receiptId, receiptOf, targetsOf, nameOfRefs, stopOf, bookedStops } from '../core/receipts.js';
 
 const app = $('#app'), dock = $('#dock'), BASE = location.href.replace(/[#?].*$/, '');
 const VIEWS = { home: ['house', T('홈', 'Home')], days: ['days', T('일정', 'Days')], money: ['money', T('돈', 'Money')], records: ['camera', T('기록', 'Records')], more: ['more', T('더보기', 'More')] };
@@ -269,13 +270,16 @@ function costNote(c) {
 }
 function detail(id, from) {
   const { it, d: day } = findItem(id); if (!it) return;
+  const stop = bookedStops(S.trip).get(id), code = stop ? V.codeChip(stop.refs, stop.booked) : '';
   const p = it.place, d = sheet(html`<p class="sub">${fmtDate(day.date)} · ${it.time || T('시간 자유', 'Any time')}${it.end ? `–${it.end}` : ''}</p><h2 class="xl">${it.title}</h2>${it.note ? html`<p class="lead">${it.note}</p>` : ''}
     ${p?.name ? html`<div class="placebox">${icon('map')}<span><strong>${p.name}</strong>${it.move ? html`<small>${V.MOVES[it.move.mode]}${it.move.minutes ? ` ${V.mins(it.move.minutes)}` : ''}</small>` : ''}</span></div><div class="duo"><a class="btn" href="${V.mapUrl(p)}" target="_blank" rel="noopener noreferrer">${icon('map')}${T('지도', 'Map')}</a><a class="btn main" href="${V.wayUrl(p)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a></div>` : ''}
+    ${code ? html`<div class="chips">${code}</div>` : ''}
     ${it.cost ? html`<div class="fact"><b>${V.costText(it.cost)}</b><span>${it.cost.for === 'group' ? T('일행 전체', 'for the group') : T('한 사람', 'per person')} · ${costNote(it.cost)}</span></div>` : ''}
     ${it.alt ? html`<div class="planb"><small>${icon('shuffle')}${T('플랜 B', 'Plan B')}</small><strong>${it.alt.title}</strong>${it.alt.note ? html`<p>${it.alt.note}</p>` : ''}</div>` : ''}
     ${safeUrl(it.link) ? html`<a class="btn" href="${it.link}" target="_blank" rel="noopener noreferrer">${icon('link')}${T('자세한 정보', 'More information')}</a>` : ''}
     ${canEdit() ? html`<div class="duo end"><button class="btn" data-edit>${icon('edit')}${T('고치기', 'Edit')}</button><button class="btn" data-rec>${icon('camera')}${T('기록 남기기', 'Add a record')}</button></div>` : ''}`, { from });
   const next = f => { d.close(); d.remove(); f(); };
+  if ($('[data-keep]', d)) $('[data-keep]', d).onclick = e => { e.stopPropagation(); next(() => keep(stop.refs)); };
   if ($('[data-edit]', d)) { $('[data-edit]', d).onclick = () => next(() => editItem(it, day)); $('[data-rec]', d).onclick = () => next(() => record(S.trip.days.indexOf(day))); }
 }
 const CURS = () => [...new Set([S.trip.currency, ...Object.keys(S.trip.rates || {})])];
@@ -358,7 +362,7 @@ function spend(old) {
     <label>${T('어디에', 'For')}<input name="title" value="${old?.title || ''}" maxlength="60" placeholder="${T('저녁', 'Dinner')}"></label>
     <fieldset><legend>${T('낸 사람', 'Paid by')}</legend><div class="chips">${t.members.map(m => html`<label class="chip"><input type="radio" name="paidBy" value="${m.id}" ${m.id === who ? html`checked` : ''}>${V.face(m.id, 'xs')}${m.name}</label>`)}</div></fieldset>
     <fieldset><legend>${T('나눌 사람', 'Split between')}</legend><div class="chips">${t.members.map(m => html`<label class="chip"><input type="checkbox" name="split" value="${m.id}" ${split.includes(m.id) ? html`checked` : ''}>${V.face(m.id, 'xs')}${m.name}</label>`)}</div></fieldset>
-    <label>${T('날짜', 'Date')}<input type="date" name="date" value="${date}"></label><p class="bad" hidden></p>
+    <label>${T('날짜', 'Date')}<input type="date" name="date" value="${date}"></label>${old && t.receipts.some(r => r.id === old.id) ? html`<p>${T('예약 내역에 적은 돈이에요. 여기서 고치면 거기도 바뀌어요.', 'This is the payment kept with a booking. A change here shows there too.')}</p>` : ''}<p class="bad" hidden></p>
     <button class="btn main big">${T('저장', 'Save')}</button>${old ? html`<button type="button" class="btn quiet" data-del>${icon('trash')}${T('지우기', 'Delete')}</button>` : ''}</form>`);
   $('form', d).onsubmit = e => {
     e.preventDefault(); const f = e.target, amount = +f.amount.value.replace(/,/g, ''), to = $$('[name=split]:checked', f).map(x => x.value);
@@ -383,8 +387,7 @@ function listSheet(kind, title, body, placeholder) {
 }
 
 // ---------- booking: leave for a site, come back, tick it off ----------
-const part = ref => { const [kind, id] = ref.split(':'); return { booking: S.trip.bookings, stay: S.trip.stays, flight: S.trip.flights }[kind]?.find(x => x.id === id); };
-const refOf = x => (x.checkin ? 'stay:' : 'flight:') + x.id;
+const part = ref => partOf(S.trip, ref);
 /** Marks flights, stays and to-dos as booked or not, and keeps the to-do list and the cards saying the same thing. Returns how to take it back. */
 function mark(list, on) {
   const was = new Map(), set = (ref, field, v) => { if (!was.has(ref)) was.set(ref, { [field]: part(ref)[field] }); M.patch(ref, { [field]: v }); };
@@ -410,11 +413,84 @@ function cameBack() {
   away.set(null);
   if (Date.now() - a.at > 6 * 3600e3 || a.list.every(isDone)) return;
   const x = part(a.list.find(part)), name = x.title || x.name || T(`${x.from} → ${x.to} 항공권`, `${x.from} → ${x.to} flights`);
-  toast(T(`‘${name}’ 예약했나요?`, `Did you book “${name}”?`), { action: T('예약했어요', 'Yes'), ms: 15000, run: () => { const back = mark(a.list, true); toast(T('예약함으로 표시했어요', 'Marked as booked'), { action: T('되돌리기', 'Undo'), run: back }); } });
+  toast(T(`‘${name}’ 예약했나요?`, `Did you book “${name}”?`), { action: T('예약했어요', 'Yes'), ms: 15000, run: () => booked(a.list) });
+}
+/** Just booked: tick it off, and while the confirmation is still at hand offer to write down the code and what was paid. */
+function booked(list) {
+  const back = mark(list, true), b = list.length === 1 && list[0].startsWith('booking:') && part(list[0]), to = b ? targetsOf(S.trip, b) : [list];
+  if (to.length === 1) keep(to[0], back);
+  else { stays(null, b); toast(T('예약함으로 표시했어요', 'Marked as booked'), { action: T('되돌리기', 'Undo'), run: back }); }
+}
+/** The code, the money and a note for one booking. `back`: it was only just marked as booked, and this takes that back. */
+function keep(refs, back) {
+  if (!canEdit()) return;
+  refs = refs.filter(part); if (!refs.length) return;
+  const t = S.trip, r = receiptOf(t, refs), id = r?.id || receiptId(refs), paid = t.expenses.find(e => e.id === id), name = nameOfRefs(t, refs);
+  const todo = refs[0].startsWith('booking:') ? part(refs[0]) : null, stop = todo ? stopOf(t, todo) : null, dayId = r?.day || stop?.day.id, who = paid?.paidBy || S.cur.me || t.members[0]?.id, split = paid?.split || t.members.map(m => m.id);
+  let saved = false;
+  const d = sheet(html`<h2>${back ? T('예약했어요! 번호도 적어 둘까요?', 'Booked! Keep the code here too?') : name}</h2><p>${T('적어 두면 필요한 날 홈에 떠요. 보기만 하는 링크로는 보이지 않아요.', 'It shows up on the home screen the day you need it. The view link never shows it.')}</p><form class="form">
+    <label>${T('예약번호', 'Booking code')}<input name="code" value="${r?.code || ''}" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    ${t.members.length ? html`<div><label for="paid">${T('낸 돈 (전부 합쳐서)', 'Paid (in total)')}</label><div class="amount mid"><input id="paid" name="amount" inputmode="decimal" value="${paid?.amount ?? ''}"><select name="currency" aria-label="${T('통화', 'Currency')}">${CURS().map(c => html`<option ${c === (paid?.currency || t.currency) ? html`selected` : ''}>${c}</option>`)}</select></div></div>
+    <div class="form" id="who"><label class="check" id="same" hidden><input type="checkbox" name="same" checked><span></span></label>
+      <fieldset><legend>${T('낸 사람', 'Paid by')}</legend><div class="chips">${t.members.map(m => html`<label class="chip"><input type="radio" name="paidBy" value="${m.id}" ${m.id === who ? html`checked` : ''}>${V.face(m.id, 'xs')}${m.name}</label>`)}</div></fieldset>
+      <fieldset><legend>${T('나눌 사람', 'Split between')}</legend><div class="chips">${t.members.map(m => html`<label class="chip"><input type="checkbox" name="split" value="${m.id}" ${split.includes(m.id) ? html`checked` : ''}>${V.face(m.id, 'xs')}${m.name}</label>`)}</div></fieldset></div>` : ''}
+    ${todo ? html`<label>${T('쓰는 날', 'Needed on')}<select name="day"><option value="">${T('정하지 않음', 'Not set')}</option>${t.days.map((x, i) => html`<option value="${x.id}" ${x.id === dayId ? html`selected` : ''}>${T(`${i + 1}일째`, `Day ${i + 1}`)} · ${fmtDate(x.date)}</option>`)}</select></label>` : ''}
+    <label>${T('메모', 'Note')}<textarea name="note" rows="2" maxlength="2000" placeholder="${T('터미널, 좌석, 체크인 방법', 'Terminal, seats, how to check in')}">${r?.note || ''}</textarea></label>
+    <p class="bad" hidden></p><button class="btn main big">${T('저장', 'Save')}</button>${back ? html`<button type="button" class="btn quiet" data-close>${T('나중에 적기', 'Later')}</button>` : html`<button type="button" class="btn quiet" data-cancel>${T('예약 취소했어요', 'I cancelled this booking')}</button>`}</form>`,
+  { onclose: () => { if (back && !saved) toast(T('예약함으로 표시했어요', 'Marked as booked'), { action: T('되돌리기', 'Undo'), run: back }); } });
+  const f = $('form', d), amount = () => +(f.amount?.value || '').trim().replace(/,/g, '');
+  // The same money may already be in the spending list, typed in by hand. It must not count twice.
+  const twin = () => (paid ? null : S.trip.expenses.find(e => e.amount === amount() && e.currency === f.currency.value && !S.trip.receipts.some(x => x.id === e.id)));
+  const look = () => { if (!f.amount) return; $('#who', d).hidden = !(amount() > 0); const x = amount() > 0 && twin(); $('#same', d).hidden = !x; if (x) $('#same span', d).textContent = T(`쓴 돈에 이미 있는 ‘${x.title}’과 같은 돈이에요 (한 번만 계산)`, `Same money as “${x.title}” in the spending list (count it once)`); };
+  look(); f.addEventListener('input', look);
+  f.onsubmit = e => {
+    e.preventDefault();
+    const bad = m => { $('.bad', d).textContent = m; $('.bad', d).hidden = false; }, v = amount(), to = $$('[name=split]:checked', f).map(x => x.value);
+    if (!(v >= 0)) return bad(T('금액을 숫자로 적어 주세요', 'Enter an amount'));
+    if (v > 0 && !to.length) return bad(T('나눌 사람을 골라 주세요', 'Choose who shares it'));
+    const code = f.code.value.trim(), note = f.note.value.trim(), day = !f.day || f.day.value === (stop?.day.id || '') ? undefined : f.day.value;
+    saved = true;
+    if (!r && !code && !note && !day && !v) return d.shut();
+    M.patch('receipt:' + id, { for: refs, name, code, note, day, private: true }, r || {});
+    if (v > 0) {
+      const old = !$('#same', d).hidden && f.same.checked && twin();
+      M.patch('expense:' + id, { amount: v, currency: f.currency.value, title: paid?.title || name, paidBy: f.paidBy.value, split: to, date: paid?.date || (old && old.date) || today() }, paid || {});
+      if (old) M.write('expense:' + old.id, null);
+    } else if (paid) M.write('expense:' + id, null);
+    if (!S.cur.demo) M.DB.persist();
+    d.shut(); toast(T('저장했어요', 'Saved'));
+  };
+  if ($('[data-cancel]', d)) $('[data-cancel]', d).onclick = () => {
+    const keys = ['receipt:' + id, 'expense:' + id], was = keys.map(k => S.cur.records.get(k)?.v), again = mark(refs, false);
+    keys.forEach((k, i) => { if (was[i]) M.write(k, null); });
+    d.shut(); toast(was[1] ? T('예약 표시와 낸 돈을 지웠어요', 'Booking and payment removed') : T('예약 표시를 지웠어요', 'No longer marked as booked'), { action: T('되돌리기', 'Undo'), run: () => { again(); keys.forEach((k, i) => { if (was[i]) M.write(k, was[i]); }); } });
+  };
+}
+function showReceipt(id) {
+  const find = () => S.trip.receipts.find(x => x.id === id), r = find(); if (!r) return;
+  const d = sheet(html`<div id="list" class="deals"></div>`);
+  live(d, () => { const x = find(); return x ? V.receiptBody(x) : T('이 예약 내역은 지워졌어요.', 'These details were removed.'); });
+  d.addEventListener('click', e => {
+    if (e.target.closest('[data-copy]')) return copy(find().code);
+    if (!e.target.closest('[data-edit]')) return;
+    const x = find(); d.close(); d.remove();
+    x.for.some(part) ? keep(x.for) : dropped(x);
+  });
+}
+/** Its flight, stay or to-do is gone from the plan, so there is nothing left to edit but the details themselves. */
+function dropped(r) {
+  const d = sheet(html`<h2>${r.name || T('예약', 'Booking')}</h2><p>${T('이 예약이 있던 일정이나 숙소는 계획에서 빠졌어요. 예약을 취소했다면 내역을 지우세요. 낸 돈은 쓴 돈에 남아요.', 'The stop or stay this was for is no longer in the plan. If you cancelled it, remove the details. The payment stays in the spending list.')}</p><button class="btn" data-del>${icon('trash')}${T('내역 지우기', 'Remove the details')}</button>`);
+  $('[data-del]', d).onclick = () => { const v = S.cur.records.get('receipt:' + r.id)?.v; M.write('receipt:' + r.id, null); d.shut(); toast(T('지웠어요', 'Deleted'), { action: T('되돌리기', 'Undo'), run: () => M.write('receipt:' + r.id, v) }); };
 }
 document.addEventListener('visibilitychange', () => setTimeout(cameBack, 400));
-const tick = k => { const v = S.cur.records.get(k)?.v; if (!v || !canEdit()) return; if (k.startsWith('booking:')) mark([k], !v.done); else M.patch(k, { done: v.done ? undefined : true }); };
-const bookings = () => listSheet('booking', T('예약', 'Bookings'), () => html`<ul class="todo">${S.trip.bookings.map(b => V.bookingRow(b))}</ul>`, T('예약할 것 추가', 'Add a booking'));
+const tick = k => { const v = S.cur.records.get(k)?.v; if (!v || !canEdit()) return; if (k.startsWith('booking:')) tickBooking(k, !v.done); else M.patch(k, { done: v.done ? undefined : true }); };
+/** A tick is quick: the to-do then offers to add the code by itself. Unticking something with a code or a payment asks first. */
+function tickBooking(k, on) {
+  const to = targetsOf(S.trip, part(k));
+  if (on || !to.some(x => receiptOf(S.trip, x))) { const back = mark([k], on); if (on) toast(T('예약함으로 표시했어요', 'Marked as booked'), to.length === 1 && !receiptOf(S.trip, to[0]) ? { action: T('예약번호 적기', 'Add the code'), run: () => keep(to[0], back) } : { action: T('되돌리기', 'Undo'), run: back }); }
+  else if (to.length === 1) keep(to[0]); else stays(null, part(k));
+}
+const bookings = () => listSheet('booking', T('예약', 'Bookings'), () => html`<ul class="todo">${S.trip.bookings.map(b => V.bookingRow(b))}</ul>${V.otherReceipts()}`, T('예약할 것 추가', 'Add a booking'));
 const packing = () => listSheet('pack', T('준비물', 'Packing'), () => html`<ul class="todo">${S.trip.packing.map(p => html`<li class="${p.done ? 'done' : ''}"><button class="tick" data-act="tick" data-k="pack:${p.id}" aria-pressed="${String(!!p.done)}" aria-label="${p.title}" ${canEdit() ? '' : 'disabled'}>${p.done ? icon('check') : ''}</button><div><strong>${p.title}</strong></div></li>`)}</ul>`, T('챙길 것 추가', 'Add something'));
 function phrases() {
   const d = sheet(html`<h2>${T('보여 주는 한마디', 'Phrases to show')}</h2><p>${T('누르면 크게 보여요.', 'Tap to make it big.')}</p><ul class="says">${S.trip.phrases.map((p, i) => html`<li><button data-say="${i}"><strong>${p.local}</strong><span>${p.meaning}</span>${p.say ? html`<small>${p.say}</small>` : ''}</button></li>`)}</ul>`);
@@ -434,7 +510,9 @@ function stays(id, todo) {
     if (b.dataset.sites) return where(b.dataset.sites);
     if (b.dataset.change) return changePart(b.dataset.change);
     const list = b.dataset.book.split(' '), on = b.getAttribute('aria-pressed') !== 'true';
-    const back = mark(list, on); toast(on ? T('예약함으로 표시했어요', 'Marked as booked') : T('예약 표시를 지웠어요', 'No longer marked as booked'), { action: T('되돌리기', 'Undo'), run: back });
+    if (receiptOf(S.trip, list)) { if (on) mark(list, true); return keep(list); }
+    if (on) return booked(list);
+    toast(T('예약 표시를 지웠어요', 'No longer marked as booked'), { action: T('되돌리기', 'Undo'), run: mark(list, false) });
   });
 }
 /** All booking sites for one ticket or stay. The one picked here gets a button of its own next time. */
@@ -468,7 +546,7 @@ function askAi() {
   $('[data-paste]', d).onclick = () => { d.close(); d.remove(); fromClipboard(true); };
 }
 function history_() {
-  const KIND = { item: T('일정', 'Stop'), day: T('날', 'Day'), booking: T('예약', 'Booking'), pack: T('준비물', 'Packing'), member: T('일행', 'Person'), expense: T('쓴 돈', 'Spending'), journal: T('기록', 'Record'), meta: T('여행 정보', 'Trip'), stay: T('숙소', 'Stay'), flight: T('항공', 'Flight') };
+  const KIND = { item: T('일정', 'Stop'), day: T('날', 'Day'), booking: T('예약', 'Booking'), pack: T('준비물', 'Packing'), member: T('일행', 'Person'), expense: T('쓴 돈', 'Spending'), receipt: T('예약 내역', 'Booking details'), journal: T('기록', 'Record'), meta: T('여행 정보', 'Trip'), stay: T('숙소', 'Stay'), flight: T('항공', 'Flight') };
   // Taking back the arrival of a day, a person or the trip itself would leave a hole, so those are not offered.
   const list = S.cur.log.filter(e => KIND[kindOf(e.k)] && (e.before || !['member', 'day', 'meta'].includes(kindOf(e.k)))).slice(0, 40);
   const verb = e => (!e.after ? T('지움', 'deleted') : !e.before ? T('추가', 'added') : T('고침', 'edited'));
@@ -478,12 +556,12 @@ function history_() {
 const sources = () => sheet(html`<h2>${T('참고한 자료', 'Sources')}</h2><p>${T('가격과 영업시간은 바뀔 수 있어요. 예약 전에 다시 확인하세요.', 'Prices and hours change. Check again before you book.')}</p><ul class="says">${S.trip.sources.map(s => html`<li>${safeUrl(s.url) ? html`<a href="${s.url}" target="_blank" rel="noopener noreferrer"><strong>${s.title || s.url.split('/')[2]}</strong>${s.checked ? html`<small>${T(`${fmtDate(s.checked)} 확인`, `Checked ${fmtDate(s.checked)}`)}</small>` : ''}</a>` : s.title}</li>`)}</ul>`);
 function settings() {
   const c = S.cur, d = sheet(html`<h2>${T('언어, 백업, 저장 방식', 'Language, backup, storage')}</h2><div class="duo"><button class="btn" data-act="lang">${icon('globe')}${lang === 'ko' ? 'English' : '한국어'}</button><button class="btn" data-backup>${icon('download')}${T('파일로 받기', 'Save as a file')}</button></div>
-    <p>${T('여행은 이 기기에 먼저 저장되고, 암호화해서 공개 중계 서버 여러 곳에 같이 올라가요. 서버는 내용을 읽을 수 없지만 영원히 보관한다고 약속하지도 않아요. 일행 중 한 명이라도 사이트를 열면 빠진 글과 일정을 다시 채워요. 사진은 다시 채우지 않으니 원본을 꼭 남겨 두고, 중요한 여행은 파일로도 받아 두세요. 받은 파일을 시작 화면의 ‘AI의 답을 이미 받았어요’에 넣으면 되살릴 수 있어요.', 'A trip is saved on this device first, then encrypted and copied to several public relays. They cannot read it, but they do not promise to keep it forever either. Whenever anyone in the group opens the site, missing plans and notes are restored. Photos are not, so keep the originals, and save important trips as a file too. To bring a file back, use “I already have an answer” on the start page.')}</p>
+    <p>${T('여행은 이 기기에 먼저 저장되고, 암호화해서 공개 중계 서버 여러 곳에 같이 올라가요. 서버는 내용을 읽을 수 없지만 영원히 보관한다고 약속하지도 않아요. 일행 중 한 명이라도 사이트를 열면 빠진 글과 일정을 다시 채워요. 사진은 다시 채우지 않으니 원본을 꼭 남겨 두고, 중요한 여행은 파일로도 받아 두세요. 그 파일에는 예약번호와 쓴 돈도 들어 있으니 다른 사람에게 보내지 마세요. 받은 파일을 시작 화면의 ‘AI의 답을 이미 받았어요’에 넣으면 되살릴 수 있어요.', 'A trip is saved on this device first, then encrypted and copied to several public relays. They cannot read it, but they do not promise to keep it forever either. Whenever anyone in the group opens the site, missing plans and notes are restored. Photos are not, so keep the originals, and save important trips as a file too. That file also holds booking codes and spending, so do not send it to anyone. To bring a file back, use “I already have an answer” on the start page.')}</p>
     ${c.demo ? '' : html`<details><summary>${T('중계 서버', 'Relays')}</summary><ul class="relays">${(S.sync?.relays || []).map(r => html`<li>${icon(r.up ? 'cloud' : 'cloudoff')}${r.url.replace('wss://', '')}</li>`)}</ul>${canEdit() ? html`<label>${T('직접 정하기 (한 줄에 하나)', 'Use your own (one per line)')}<textarea name="relays" rows="3" placeholder="${RELAYS[0]}">${(c.relays || []).join('\n')}</textarea></label><button class="btn" data-relays>${T('바꾸고 새 링크 만들기', 'Change and get a new link')}</button>` : ''}</details>
     <button class="btn quiet" data-leave>${icon('trash')}${T('이 기기에서만 지우기', 'Remove from this device')}</button>`}`);
   $('[data-backup]', d).onclick = async () => {
     const photos = {}; for (const p of S.trip.journal.flatMap(j => j.photos || [])) { const b = p.src ? null : await M.photoBytes(p); if (b) { let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); photos[p.id] = btoa(s); } }
-    saveFile(new Blob([JSON.stringify({ ...M.planFile({ withPrivate: true }), journal: S.trip.journal, expenses: S.trip.expenses, votes: S.trip.votes, photos }, null, 1)], { type: 'application/json' }), `${S.trip.title}.json`);
+    saveFile(new Blob([JSON.stringify({ ...M.planFile({ withPrivate: true }), journal: S.trip.journal, expenses: S.trip.expenses, receipts: S.trip.receipts, votes: S.trip.votes, photos }, null, 1)], { type: 'application/json' }), `${S.trip.title}.json`);
   };
   if ($('[data-relays]', d)) $('[data-relays]', d).onclick = async () => { const l = $('[name=relays]', d).value.split(/\s+/).filter(Boolean); if (l.some(x => !/^wss?:\/\//.test(x))) return toast(T('wss://로 시작해야 해요', 'Relays start with wss://')); c.relays = l.length ? l : null; d.clean(); S.sync.stop(); const link = editLink(); await M.openTrip({ ...c.keys, relays: c.relays }); S.sync.changed(); history.replaceState({}, '', link); d.shut(); paint(); share(true); };
   if ($('[data-leave]', d)) $('[data-leave]', d).onclick = async () => { const unsent = canEdit() && (!S.sync.saved || c.uploads.length);
@@ -556,7 +634,7 @@ const ACTS = {
 };
 document.addEventListener('click', e => {
   if (e.target.closest('a')) return;
-  const b = e.target.closest('[data-act],[data-go],[data-item],[data-day],[data-journal],[data-expense],[data-stay],[data-open],[data-step],[data-like],[data-pace]');
+  const b = e.target.closest('[data-act],[data-go],[data-item],[data-day],[data-journal],[data-expense],[data-stay],[data-open],[data-receipt],[data-keep],[data-step],[data-like],[data-pace]');
   if (!b) return;
   const x = b.dataset;
   if (x.act) ACTS[x.act]?.(b);
@@ -567,6 +645,8 @@ document.addEventListener('click', e => {
   else if (x.expense) spend(S.trip.expenses.find(y => y.id === x.expense));
   else if (x.stay) stays(x.stay);
   else if (x.open) openSaved(x.open);
+  else if (x.receipt) showReceipt(x.receipt);
+  else if (x.keep) keep(x.keep.split(' '));
   else if (x.step) step(b);
   else if (x.like) { const l = draft[x.like], v = b.textContent; b.setAttribute('aria-pressed', String(!l.includes(v))); l.includes(v) ? l.splice(l.indexOf(v), 1) : l.push(v); keepDraft(); }
   else if ('pace' in x) { draft.pace = b.textContent; $$('[data-pace]').forEach(y => y.setAttribute('aria-pressed', String(y === b))); keepDraft(); }

@@ -3,7 +3,8 @@ import { T, html, icon, safeUrl, fmtDate, fmtRange, weekday, money, today, lang 
 import { S, canEdit, me, now, phase, dayNumber } from './state.js';
 import { estimate, addDays, daysBetween, distanceKm } from '../core/format.js';
 import { settle } from '../core/records.js';
-import { tickets, findFlight, findStay, findOther, coveredBy, partsOf, stateOf } from '../core/booking.js';
+import { tickets, findFlight, findStay, findOther, coveredBy, partsOf, stateOf, partOf } from '../core/booking.js';
+import { receiptOf, paidFor, targetsOf, bookedStops, neededOn, nameOfRefs } from '../core/receipts.js';
 import { skyAt, hourOf } from './sky.js';
 
 export const TYPES = {
@@ -103,6 +104,35 @@ const WHY = {
   long: T('90박이 넘으면 예약 사이트가 받지 않아 일반 검색으로 열려요.', 'Booking sites stop at 90 nights, so this opens a plain search.'),
   many: T('인원이 많아 일반 검색으로 열려요.', 'A large group, so this opens a plain search.'),
 };
+/** The way to a booking's code: shows it when it is written down, otherwise offers to write it down. */
+export function codeChip(refs, booked) {
+  const r = receiptOf(S.trip, refs);
+  if (r) return html`<button class="chip code" data-receipt="${r.id}">${icon('ticket')}<span>${r.code || T('예약 내역', 'Booking details')}</span></button>`;
+  return booked && canEdit() ? html`<button class="chip" data-keep="${refs.join(' ')}">${icon('plus')}${T('예약번호 적기', 'Add the code')}</button>` : '';
+}
+/** Bookings needed on a day, for the moment someone stands at a counter. */
+function needed(list, title) {
+  return list.length ? html`<section class="card"><h2>${title}</h2><ul class="rows uses">${list.map(({ r, name, time, stay, first, tomorrow }) => html`<li><button data-receipt="${r.id}">${icon(stay ? 'stay' : r.for[0].startsWith('flight:') ? 'flight' : 'ticket')}<span><strong>${name}</strong><small>${[tomorrow && T('내일', 'Tomorrow'), time, stay && (first ? T('체크인', 'Check-in') : T('오늘 자는 곳', 'Sleeping here'))].filter(Boolean).join(' ')}</small></span>${r.code ? html`<b>${r.code}</b>` : icon('next')}</button></li>`)}</ul></section>` : '';
+}
+/** Everything about one finished booking, with the code large enough to hold up at a counter. */
+export function receiptBody(r) {
+  const t = S.trip, paid = paidFor(t, r), parts = r.for.map(x => partOf(t, x)).filter(Boolean), bed = parts.find(x => x.checkin), fly = parts.filter(x => x.from);
+  return html`<h2>${nameOfRefs(t, r.for) || r.name || T('예약', 'Booking')}</h2>
+    ${parts.some(x => (x.checkin || x.from) && stateOf(t, x) === 'moved') ? html`<p class="hot">${T('예약한 뒤 계획이 바뀌었어요. 예약한 날짜를 확인해 주세요.', 'The plan changed after this was booked. Check the dates on your booking.')}</p>` : ''}
+    ${parts.length ? '' : html`<p>${T('지금 계획에는 없는 예약이에요.', 'This booking is no longer part of the plan.')}</p>`}
+    ${r.code ? html`<div><p class="shout code">${r.code}</p><button class="btn" data-copy>${icon('copy')}${T('예약번호 복사', 'Copy the code')}</button></div>` : ''}
+    ${r.note ? html`<p class="lead note-all">${r.note}</p>` : ''}
+    ${fly.map(f => html`<div class="placebox">${icon('flight')}<span><strong>${f.from} → ${f.to}</strong><small>${f.date ? fmtDate(f.date) : ''}${f.time ? ` ${f.time}` : ''}</small></span></div>`)}
+    ${bed ? html`<div class="placebox">${icon('stay')}<span><strong>${fmtRange(bed.checkin, bed.checkout)}</strong>${bed.place?.name ? html`<small>${bed.place.name}</small>` : ''}</span></div>${bed.place?.name ? html`<a class="btn" href="${wayUrl(bed.place)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a>` : ''}` : ''}
+    ${paid ? html`<div class="fact"><b>${money(paid.amount, paid.currency)}</b><span>${T(`${nameOf(paid.paidBy)} 님이 냈어요. 정산에 들어가 있어요.`, `Paid by ${nameOf(paid.paidBy)}. Counted in the settling up.`)}</span></div>` : ''}
+    <p class="fine">${icon('lock')}${T('보기만 하는 링크로는 보이지 않아요. 인터넷이 없어도 열려요.', 'Not visible with the view link. Opens without a network.')}</p>
+    ${canEdit() ? html`<button class="btn" data-edit>${icon('edit')}${T('고치기', 'Edit')}</button>` : ''}`;
+}
+/** Details whose flight, stay or to-do left the plan, or that no to-do leads to. Nothing written down may become unreachable. */
+export function otherReceipts() {
+  const t = S.trip, shown = new Set(t.bookings.flatMap(b => targetsOf(t, b).map(x => receiptOf(t, x)?.id))), left = t.receipts.filter(r => !shown.has(r.id));
+  return left.length ? html`<h3>${T('그 밖의 예약', 'Other bookings')}</h3><ul class="todo">${left.map(r => html`<li><div><strong>${nameOfRefs(t, r.for) || r.name || T('예약', 'Booking')}</strong><div class="chips">${codeChip(r.for, true)}</div></div></li>`)}</ul>` : '';
+}
 /** The buttons under one ticket or one stay: look for it, say it is booked, open what the AI found. */
 function finder({ found, ref, label, when, list, extra }) {
   const states = list.map(x => stateOf(S.trip, x)), booked = states.every(s => s === 'booked'), moved = states.includes('moved');
@@ -111,6 +141,7 @@ function finder({ found, ref, label, when, list, extra }) {
     ${found ? html`<div class="${second ? 'duo' : 'solo'}">${leave(first.url, ref, 'btn main', label)}${second ? leave(second.url, ref, 'btn', second.name) : ''}</div>
       <small>${found.exact ? T(`${first.name}에서 ${when}, ${heads(found.people)}으로 열려요.`, `Opens ${first.name} for ${when}, ${heads(found.people)}.`) : WHY[found.why]}${found.exact && found.people < people() ? T(' 인원이 많아 1명 가격으로 찾아요.', ' A large group, so it looks up the price for one.') : ''}</small>` : ''}
     <div class="chips">${canEdit() ? html`<button class="chip" data-book="${ref}" aria-pressed="${String(booked)}">${icon('check')}${booked ? T('예약함', 'Booked') : T('예약했어요', 'I booked it')}</button>` : booked ? html`<span class="chip">${icon('check')}${T('예약함', 'Booked')}</span>` : ''}
+      ${codeChip(ref.split(' '), booked)}
       ${sites.length > 2 ? html`<button class="chip" data-sites="${ref}">${icon('more')}${T(`다른 사이트 ${sites.length - 2}곳`, `${sites.length - 2} more sites`)}</button>` : ''}
       ${links.map(u => leave(u, booked ? '' : ref, 'chip', html`${icon('link')}${T('AI가 준 링크', 'Link from your AI')}`))}${extra || ''}</div></div>`;
 }
@@ -174,18 +205,27 @@ function before() {
   const t = S.trip, n = now(), left = daysBetween(n.date, t.dates.start);
   const todo = t.bookings.filter(b => !b.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
   const est = estimate(t, people()), hints = bookingHints();
+  // The day before, and on the day itself while the destination is still in yesterday, the first bookings are at hand.
+  const soon = left <= 1 ? neededOn(t, t.dates.start) : [];
   return html`${hero(T(`D-${left}`, `${left} days`), T('같은 하늘 아래', 'to the same sky'))}
+  ${needed(soon, T('곧 쓸 예약', 'Bookings you need first'))}
   ${todo.length ? html`<section class="card"><h2>${T('먼저 할 일', 'Do first')}</h2><ul class="todo">${todo.slice(0, 3).map(b => bookingRow(b, n.date))}</ul>
     ${t.bookings.length > 3 ? html`<button class="more" data-act="bookings">${T(`예약 ${t.bookings.length}개 모두 보기`, `All ${t.bookings.length} bookings`)}</button>` : ''}${hints}</section>` : hints ? html`<section class="card"><h2>${T('예약', 'Bookings')}</h2>${hints}</section>` : ''}
   ${t.dateOptions.length ? dates() : ''}
   ${route()}
   ${est.total ? html`<section class="card tap" data-go="money"><h2>${T('한 사람 예상 비용', 'Estimated per person')}</h2><p class="big">${money(est.total, t.currency, true)}</p>${costBar(est)}</section>` : ''}`;
 }
+function codes(b) {
+  const targets = targetsOf(S.trip, b), have = targets.filter(x => receiptOf(S.trip, x));
+  if (!have.length && !b.done) return '';
+  const rest = targets.length - have.length;
+  return html`<div class="chips">${have.map(x => codeChip(x))}${!rest || !b.done || !canEdit() ? '' : targets.length === 1 ? codeChip(targets[0], true) : html`<button class="chip" data-act="find" data-v="${b.id}">${icon('plus')}${T('예약번호 적기', 'Add the codes')}</button>`}</div>`;
+}
 export function bookingRow(b, date = now().date) {
   const left = b.due ? daysBetween(date, b.due) : null;
   const when = b.done ? T('예약함', 'Booked') : left == null ? '' : left < 0 ? T('기한 지남', 'Overdue') : left === 0 ? T('오늘까지', 'Due today') : T(`${fmtDate(b.due)}까지`, `by ${fmtDate(b.due)}`);
   return html`<li class="${b.done ? 'done' : ''}"><button class="tick" data-act="tick" data-k="booking:${b.id}" aria-pressed="${String(!!b.done)}" aria-label="${T('예약함으로 표시', 'Mark as booked')}" ${canEdit() ? '' : 'disabled'}>${b.done ? icon('check') : ''}</button>
-    <div><strong>${b.title}</strong><span class="${left != null && left <= 7 && !b.done ? 'hot' : ''}">${when}${b.why && !b.done ? ` · ${b.why}` : ''}</span>${bookingButton(b)}</div>
+    <div><strong>${b.title}</strong><span class="${left != null && left <= 7 && !b.done ? 'hot' : ''}">${when}${b.why && !b.done ? ` · ${b.why}` : ''}</span>${bookingButton(b)}${codes(b)}</div>
     ${safeUrl(b.link) ? html`<a class="round" href="${b.link}" data-out="${b.done ? '' : 'booking:' + b.id}" target="_blank" rel="noopener noreferrer" aria-label="${T('AI가 준 링크 열기', 'Open the link from your AI')}">${icon('link')}</a>` : ''}</li>`;
 }
 function dates() {
@@ -215,10 +255,12 @@ function during() {
   const timed = d.items.filter(x => x.time), next = timed.find(x => hourOf(x.time) > n.hour), cur = [...timed].reverse().find(x => hourOf(x.time) <= n.hour && (x.end ? until(x) > n.hour : true));
   const focus = cur || next, spent = settle({ ...t, expenses: t.expenses.filter(e => e.date === n.date) }).total / people();
   const tmr = t.days[i + 1], left = d.items.filter(x => !x.time || x === cur || until(x) >= n.hour);
+  const use = [...neededOn(t, n.date), ...(n.hour >= 18 ? neededOn(t, addDays(n.date, 1)).filter(x => !x.stay).map(x => ({ ...x, tomorrow: true })) : [])];
   return html`<section class="hero small"><p>${T(`${dayNumber(n.date)}일째`, `Day ${dayNumber(n.date)}`)} · ${d.city || ''}</p><h1>${d.title}</h1></section>
   ${focus ? html`<section class="card now tap" data-item="${focus.id}">${swatch(hourOf(focus.time), TYPES[focus.type]?.[0])}<p class="sub">${cur ? T('지금', 'Now') : T('다음', 'Next')} · ${focus.time}${focus.end ? `–${focus.end}` : ''}</p><h2>${focus.title}</h2>${focus.note ? html`<p>${focus.note}</p>` : ''}
     ${focus.place?.name ? html`<a class="btn" href="${wayUrl(focus.place)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a>` : ''}
     ${cur && next ? html`<p class="then">${icon('clock')}${next.time} ${next.title}</p>` : ''}</section>` : html`<section class="card"><h2>${T('오늘 일정은 끝났어요', 'That was today')}</h2><p class="sub">${tmr ? T(`내일은 ${tmr.title}`, `Tomorrow: ${tmr.title}`) : ''}</p></section>`}
+  ${needed(use, T('오늘 쓸 예약', 'Bookings for today'))}
   ${canEdit() ? html`<div class="duo"><button class="card tap" data-act="record" data-day="${i}">${icon('camera')}<strong>${T('사진 한 장, 한 줄', 'One photo, one line')}</strong></button>
     <button class="card tap" data-act="spend">${icon('wallet')}<strong>${T('쓴 돈 적기', 'Add spending')}</strong><small>${spent ? T(`오늘 1인 ${money(spent, t.currency, true)}`, `Today ${money(spent, t.currency, true)} each`) : ''}</small></button></div>` : ''}
   <section class="card"><h2>${T('오늘 남은 일정', 'Rest of today')}</h2>${left.length ? html`<ol class="mini">${left.map(x => html`<li><button data-item="${x.id}"><time>${x.time || '·'}</time>${x.title}</button></li>`)}</ol>` : html`<p class="sub">${T('남은 일정이 없어요', 'Nothing left for today')}</p>`}<button class="more" data-day="${i}">${T('오늘 전체 보기', 'See the whole day')}</button></section>
@@ -239,21 +281,21 @@ export function days() {
   if (!t.days.length) return html`${topbar()}${empty('days', T('아직 일정이 없어요', 'No days yet'))}`;
   if (S.day == null) S.day = phase() === 'during' ? dayAt(now().date) : 0;
   S.day = Math.min(S.day, t.days.length - 1);
-  const d = t.days[S.day], stay = t.stays.find(s => s.checkin <= d.date && d.date < s.checkout);
+  const d = t.days[S.day], stay = t.stays.find(s => s.checkin <= d.date && d.date < s.checkout), stops = bookedStops(t);
   return html`${topbar()}<nav class="strip" aria-label="${T('날짜', 'Days')}">${t.days.map((x, i) => html`<button data-day="${i}" aria-current="${i === S.day ? 'true' : 'false'}"><small>${weekday(x.date)}</small>${+x.date.slice(8)}</button>`)}</nav>
   <section class="dayhead"><p>${T(`${S.day + 1}일째`, `Day ${S.day + 1}`)} · ${fmtDate(d.date)}${d.city ? ` · ${d.city}` : ''}</p><h1>${d.title || T(`${S.day + 1}일째`, `Day ${S.day + 1}`)}</h1></section>
   ${d.note ? html`<p class="card notice">${d.note}</p>` : ''}
-  <ol class="line">${d.items.map(it => itemCard(it))}</ol>
+  <ol class="line">${d.items.map(it => itemCard(it, stops.get(it.id)))}</ol>
   ${!d.items.length ? empty('sight', T('비어 있는 날이에요. 그대로 두어도 좋아요.', 'An empty day. That can be a plan too.')) : ''}
   ${stay ? html`<button class="card tap line" data-stay="${stay.id}" data-hour="23">${swatch(23, 'stay')}<span><strong>${stay.name}</strong><small>${T('오늘 자는 곳', 'Sleeping here')}</small></span></button>` : ''}
   ${canEdit() ? html`<div class="acts"><button class="btn" data-act="additem">${icon('plus')}${T('일정 추가', 'Add a stop')}</button><button class="btn" data-act="record" data-day="${S.day}">${icon('camera')}${T('기록 남기기', 'Add a record')}</button></div>` : ''}`;
 }
-function itemCard(it) {
+function itemCard(it, stop) {
   const h = hourOf(it.time), v = S.trip.votes[it.id] || {}, likes = Object.keys(v).filter(k => v[k] > 0), mine = likes.includes(S.cur.me);
   return html`<li data-hour="${h}">${it.move && it.type !== 'move' ? html`<div class="hop">${icon(it.move.mode)}${MOVES[it.move.mode]}${it.move.minutes ? ` ${mins(it.move.minutes)}` : ''}</div>` : ''}
     <article class="card item"><button class="open" data-item="${it.id}"><span class="when"><b>${it.time || T('언제든', 'Any')}</b>${it.end ? html`<small>${it.end}</small>` : ''}</span>
       <span class="what"><strong>${it.title}</strong>${it.place?.name && it.place.name !== it.title ? html`<small>${it.place.name}</small>` : ''}${it.note ? html`<span class="note">${it.note}</span>` : ''}
-      <span class="tags">${it.cost ? html`<i>${costText(it.cost)}</i>` : ''}${it.alt ? html`<i>${icon('shuffle')}${T('플랜 B', 'Plan B')}</i>` : ''}</span></span>${swatch(h, it.type === 'move' && it.move ? it.move.mode : TYPES[it.type]?.[0])}</button>
+      <span class="tags">${stop?.booked ? html`<i>${icon('check')}${T('예약함', 'Booked')}</i>` : ''}${it.cost ? html`<i>${costText(it.cost)}</i>` : ''}${it.alt ? html`<i>${icon('shuffle')}${T('플랜 B', 'Plan B')}</i>` : ''}</span></span>${swatch(h, it.type === 'move' && it.move ? it.move.mode : TYPES[it.type]?.[0])}</button>
       ${it.type === 'move' ? '' : html`<button class="like ${mine ? 'on' : ''}" data-act="like" data-id="${it.id}" aria-pressed="${String(mine)}" aria-label="${T('좋아요', 'Like')}">${likes.length ? html`<span>${likes.slice(0, 3).map(m => face(m, 'xs'))}</span>` : ''}${icon('heart')}</button>`}</article></li>`;
 }
 

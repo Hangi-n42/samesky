@@ -9,7 +9,7 @@ Copies travel through several public [Nostr](https://github.com/nostr-protocol/n
 | Link | Holds | Can do |
 | --- | --- | --- |
 | Edit link | one random 256-bit secret | read everything, write |
-| View link | the public key and the reading key | read the plan and open records; cannot write, cannot read spending, budget or private records |
+| View link | the public key and the reading key | read the plan and open records; cannot write, cannot read spending, budget, booking details or private records |
 
 Everything after `#` in a link stays in the browser and is never sent to a web server. Content is compressed, then encrypted with AES-256-GCM. Documents are named with an HMAC, so relays see random names. Each photo has its own key, kept in the record it belongs to.
 
@@ -39,6 +39,8 @@ Agoda, Trip.com and Yeogi only open a city by their own number for it. `core/cit
 Left out because they did not fill in correctly when tried (December 2026): NOL (head count), Hotels.com and Expedia for stays (the search box shows other dates), Google Hotels (dates), Kayak for stays (blank page on repeat visits). Naver Flights could not be tried by the tool that did the checking.
 
 "Booked" is stored on the flight or stay together with the dates it was booked for, so the site can warn when the plan moves afterwards.
+
+The code, a note and what was paid are kept in a `receipt` record for that booking (`core/receipts.js`). It is always private: it goes only into the document that needs the edit link, it is never part of a trip file or of what an AI gets, and older copies of the site hide it too because it carries the `private` mark. The money is an ordinary spending record with the same id as the receipt, so it exists once, whichever screen changes it. "Save as a file" does include all of this, because it is a full backup.
 
 ## Files
 

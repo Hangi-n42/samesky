@@ -6,7 +6,7 @@ import { normalize, FORMAT } from './format.js';
 const LISTS = { stays: 'stay', flights: 'flight', bookings: 'booking', dateOptions: 'option', packing: 'pack', phrases: 'phrase', sources: 'source', members: 'member' };
 // What people ticked off. A changed plan from an LLM never sets or clears these.
 const MARKS = { booking: 'done', pack: 'done', stay: 'booked', flight: 'booked' };
-const PRIVATE = new Set(['expense', 'budget']);
+const PRIVATE = new Set(['expense', 'budget', 'receipt']);
 // Anything else at the top level of a file stays out: this record is readable with a view link.
 const META = ['format', 'lang', 'title', 'subtitle', 'currency', 'rates', 'ratesChecked', 'destination', 'request', 'dates'];
 export const kindOf = k => k.split(':')[0];
@@ -159,6 +159,7 @@ export function toTrip(map) {
   }
   trip.journal = (g.journal || []).sort((a, b) => (a.at || a._t) - (b.at || b._t));
   trip.expenses = (g.expense || []).sort((a, b) => String(b.date).localeCompare(String(a.date)) || b._t - a._t);
+  trip.receipts = (g.receipt || []).filter(r => Array.isArray(r.for)).sort((a, b) => a.id.localeCompare(b.id));
   trip.budget = g.budget?.[0] || null;
   trip.votes = Object.create(null);
   for (const v of g.vote || []) { const [item, member] = v.id.split('~'); (trip.votes[item] ||= Object.create(null))[member] = v.v; }
@@ -176,7 +177,7 @@ export function toFile(trip, { withPrivate = false } = {}) {
   return out;
 }
 
-/** Records, spending and votes from a backup file ("Save as a file"), for a new trip. Only known fields get through. */
+/** Records, spending, booking details and votes from a backup file ("Save as a file"), for a new trip. Only known fields get through. */
 export function restoreRecords(file, by, t = Date.now()) {
   const out = [], id = v => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : undefined), str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : undefined);
   if (!file.photos || typeof file.photos !== 'object') return out; // only backups carry this; an LLM's file does not
@@ -186,8 +187,14 @@ export function restoreRecords(file, by, t = Date.now()) {
     const photos = (Array.isArray(j.photos) ? j.photos : []).filter(p => id(p?.id) && /^[\w-]{43}$/.test(p.key)).map(p => ({ id: p.id, key: p.key, w: +p.w || 4, h: +p.h || 5, parts: +p.parts || 1 }));
     add('journal:' + j.id, { day: id(j.day), text: str(j.text, 2000) || '', photos, private: j.private ? true : undefined, by: id(j.by), at: Number.isFinite(j.at) ? j.at : undefined }, id(j.by));
   }
+  // The money of a booking has the id of its receipt, which is a little longer than others.
+  const long = v => typeof v === 'string' && /^[\w-]{1,60}$/.test(v);
+  for (const r of Array.isArray(file.receipts) ? file.receipts : []) {
+    const refs = (Array.isArray(r?.for) ? r.for : []).filter(x => typeof x === 'string' && /^(booking|flight|stay):[\w-]{1,40}$/.test(x));
+    if (long(r?.id) && refs.length) add('receipt:' + r.id, { for: refs, name: str(r.name, 200), code: str(r.code, 200), note: str(r.note, 2000), day: id(r.day), private: true });
+  }
   for (const e of Array.isArray(file.expenses) ? file.expenses : []) {
-    if (!id(e?.id) || !(e.amount > 0) || !id(e.paidBy)) continue;
+    if (!long(e?.id) || !(e.amount > 0) || !id(e.paidBy)) continue;
     add('expense:' + e.id, { title: str(e.title, 200) || '', amount: +e.amount, currency: str(e.currency, 3), paidBy: e.paidBy, split: Array.isArray(e.split) ? e.split.filter(id) : undefined, date: str(e.date, 10) }, e.paidBy);
   }
   for (const [item, votes] of Object.entries(file.votes || {})) for (const m of Object.keys(votes || {})) if (id(item) && id(m)) add(`vote:${item}~${m}`, { v: 1 }, m);

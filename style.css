@@ -14,6 +14,7 @@ h1, h2, h3, p, ul, ol, fieldset { margin: 0; padding: 0; border: 0; } ul, ol { l
 button, input, select, textarea { font: inherit; color: inherit; } button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; touch-action: manipulation; }
 a { color: inherit; } :focus-visible { outline: 3px solid var(--coral); outline-offset: 3px; border-radius: 12px; } h1:focus, h2:focus { outline: none; }
 .i { width: 20px; height: 20px; flex: none; }
+[hidden] { display: none !important; }
 
 /* sky */
 #sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; height: 100lvh; }
@@ -106,6 +107,10 @@ a { color: inherit; } :focus-visible { outline: 3px solid var(--coral); outline-
 .deals { display: grid; gap: 14px; } .deal { display: grid; gap: 12px; padding: 16px; border-radius: 24px; border: 1px solid var(--line); } .deal .placebox span { flex: 1; min-width: 0; } .deal .round { margin: -4px -4px -4px 0; } .deal .round .i { color: var(--soft); width: 18px; margin: 0; }
 .find { display: grid; gap: 10px; } .solo .btn { width: 100%; } .find > small { color: var(--soft); font-size: 14px; line-height: 1.45; } .find .chip { text-decoration: none; min-height: 44px; font-size: 14px; padding: 0 13px; } .find .chip[aria-pressed=true] { background: var(--good); }
 .todo .btn { justify-self: start; margin-top: 8px; min-height: 44px; } .todo .btn .i { width: 15px; margin-right: -4px; }
+/* booking details */
+.chip.code span, .uses b { letter-spacing: .02em; font-weight: 750; font-variant-numeric: tabular-nums; } .chip.code { max-width: 100%; } .chip.code span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .uses b { max-width: 46%; font-size: 17px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo li > div > .chips { margin-top: 8px; } .todo .chip span { color: inherit; font-size: inherit; } .todo .chip { font-size: 14px; padding: 0 13px; }
+.shout.code { font-size: clamp(32px, 11vw, 60px); letter-spacing: .02em; padding: 4px 0 14px; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; } .note-all { white-space: pre-line; } .amount.mid input { font-size: 22px !important; } .amount.mid { margin-top: 6px; }
 .fact { background: var(--fill); border-radius: 20px; padding: 14px 18px; } .fact b { font-size: 22px; font-weight: 800; display: block; letter-spacing: -.02em; } .fact span { font-size: 14px; color: var(--soft); } .planb { border: 2px dashed var(--line); border-radius: 20px; padding: 14px 18px; } .planb small { display: flex; gap: 6px; align-items: center; color: var(--soft); font-weight: 650; } .planb small .i { width: 15px; } .planb strong { font-size: 17px; }
 .sharebox { background: var(--fill); border-radius: 24px; padding: 18px; } .sharebox .btn:not(.main) { background: var(--paper); } .sharebox p { font-size: 15px; } .members li { display: inline-flex; align-items: center; gap: 8px; margin: 0 16px 8px 0; font-weight: 600; }
 .form { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); } label { display: grid; gap: 6px; font-weight: 650; font-size: 14px; } legend { font-weight: 650; font-size: 14px; margin-bottom: 8px; padding: 0; } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

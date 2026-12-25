@@ -40,6 +40,8 @@ export function stateOf(trip, x) {
 }
 /** The to-dos that clearly stand for this flight or stay. */
 export const coveringOf = (trip, x) => (trip.bookings || []).filter(b => { const c = coveredBy(trip, b); return c.sure && partsOf(c).some(p => p.id === x.id && !p.checkin === !x.checkin); });
+export const partOf = (trip, ref) => { const [kind, id] = ref.split(':'); return { booking: trip.bookings, stay: trip.stays, flight: trip.flights }[kind]?.find(x => x.id === id); };
+export const refOf = x => (x.checkin ? 'stay:' : 'flight:') + x.id;
 export const partsOf = c => [...c.tickets.flat().flatMap(l => l.parts), ...c.stays];
 
 // ---- flights ----

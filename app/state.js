@@ -126,11 +126,19 @@ export function write(k, v, quiet) {
   S.sync?.changed();
 }
 /** Change some fields and keep the rest as they are now. `was`: the values the form opened with; fields left as they were are not written. */
-export function patch(k, part, was) {
-  const have = S.cur.records.get(k)?.v || {}, v = { ...have };
+export const patch = (k, part, was) => write(k, onto(k, part, was));
+function onto(k, part, was) {
+  const v = { ...S.cur.records.get(k)?.v };
   for (const f of Object.keys(part)) if (!was || JSON.stringify(part[f] || null) !== JSON.stringify(was[f] || null)) v[f] = part[f];
   for (const f of Object.keys(v)) if (v[f] === undefined || v[f] === '') delete v[f];
-  write(k, v);
+  return v;
+}
+/** Several patches as one change: [[key, part], …]. They share a clock, so "Changes and undo" can show and take them back together. */
+export function patchAll(list) {
+  if (!canEdit() || !list.length) return;
+  const c = S.cur, t = clock(c.records);
+  apply(list.map(([k, part]) => ({ k, v: onto(k, part), t, by: c.device, who: c.me })), 'edit');
+  S.sync?.changed();
 }
 export const add = (kind, v) => { const id = uid(); write(`${kind}:${id}`, v); return id; };
 export function replan(file) {

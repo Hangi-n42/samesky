@@ -20,6 +20,6 @@ TRIP
 
 export function tripPage(trip, site) {
   const json = JSON.stringify(trip, null, 1).replace(/</g, '\\u003c');
-  const button = String(trip.lang || '').startsWith('ko') ? '같은 하늘에서 여행 열기' : 'Open the trip in Same Sky';
+  const ko = String(trip.lang || '').startsWith('ko'), button = trip.prices ? (ko ? '새 가격 보기' : 'See the new prices') : ko ? '같은 하늘에서 여행 열기' : 'Open the trip in Same Sky';
   return PAGE.replace('SITE', () => site).replace('BUTTON', () => button).replace('TRIP', () => json);
 }

@@ -6,6 +6,7 @@ import { settle } from '../core/records.js';
 import { tickets, findFlight, findStay, findOther, coveredBy, partsOf, stateOf, partOf } from '../core/booking.js';
 import { stayDays, offPlan } from '../core/stays.js';
 import { whereToSleep, offNote, noPrice, atHotel, isOpen } from './choose.js';
+import { priceBar, priceLines, isLive } from './prices.js';
 import { bedOf, receiptName, receiptOf, paidFor, targetsOf, bookedStops, neededOn } from '../core/receipts.js';
 import { skyAt, hourOf } from './sky.js';
 import { dayWeather, wetAt, helpsInRain } from '../core/weather.js';
@@ -142,7 +143,7 @@ function finder({ found, ref, label, when, list, extra }) {
   const links = [...new Set(list.map(x => safeUrl(x.link)).filter(Boolean))], sites = found?.sites || [], first = sites[0], mine = usual.get(ref.split(':')[0]), second = sites.slice(1).find(x => x.id === mine) || sites[1];
   return html`<div class="find">${moved ? html`<p class="hot">${list[0].options ? T('예약한 뒤 숙소나 날짜가 바뀌었어요. 예약한 내용을 확인해 주세요.', 'The place or the dates changed after this was booked. Check your booking.') : T('예약한 뒤 계획이 바뀌었어요. 예약한 날짜를 확인해 주세요.', 'The plan changed after this was booked. Check the dates on your booking.')}</p>` : ''}
     ${found ? html`<div class="${second ? 'duo' : 'solo'}">${leave(first.url, ref, 'btn main', label)}${second ? leave(second.url, ref, 'btn', second.name) : ''}</div>
-      <small>${found.exact ? T(`${first.name}에서 ${when}, ${heads(found.people)}으로 열려요.`, `Opens ${first.name} for ${when}, ${heads(found.people)}.`) : WHY[found.why]}${found.exact && found.people < people() ? T(' 인원이 많아 1명 가격으로 찾아요.', ' A large group, so it looks up the price for one.') : ''}</small>` : ''}
+      <small>${found.exact ? first.seen ? T(`가격을 본 ${first.name}에서 ${when}, ${heads(found.people)}으로 열려요. 결제하기 전에 위 가격과 같은지 보세요.`, `Opens ${first.name}, where the price was seen, for ${when}, ${heads(found.people)}. Compare with the price above before you pay.`) : T(`${first.name}에서 ${when}, ${heads(found.people)}으로 열려요.`, `Opens ${first.name} for ${when}, ${heads(found.people)}.`) : WHY[found.why]}${found.exact && found.people < people() ? T(' 인원이 많아 1명 가격으로 찾아요.', ' A large group, so it looks up the price for one.') : ''}</small>` : ''}
     <div class="chips">${canEdit() ? html`<button class="chip" data-book="${ref}" aria-pressed="${String(booked)}">${icon('check')}${booked ? T('예약함', 'Booked') : T('예약했어요', 'I booked it')}</button>` : booked ? html`<span class="chip">${icon('check')}${T('예약함', 'Booked')}</span>` : ''}
       ${codeChip(ref.split(' '), booked)}
       ${sites.length > 2 ? html`<button class="chip" data-sites="${ref}">${icon('more')}${T(`다른 사이트 ${sites.length - 2}곳`, `${sites.length - 2} more sites`)}</button>` : ''}
@@ -163,13 +164,13 @@ export function siteList(ref) {
 const KIND = { round: T('왕복', 'round trip'), oneway: T('편도', 'one way'), multi: T('다구간', 'multi-city') };
 const ticketDates = ({ kind, legs }) => `${KIND[kind]} ${legs.length > 1 ? fmtRange(legs[0].date, legs.at(-1).date) : fmtDate(legs[0].date)}`;
 const pencil = (kind, x) => (canEdit() ? html`<button class="round" data-change="${kind}:${x.id}" aria-label="${T('고치기', 'Edit')}">${icon('edit')}</button>` : '');
-export function ticketCard(ticket, note) {
+export function ticketCard(ticket) {
   const list = ticket.flatMap(l => l.parts), found = findFlight(S.trip, ticket, forSearch());
-  return html`<section class="deal">${list.map(f => html`<div class="placebox">${icon('flight')}<span><strong>${f.from} → ${f.to}</strong><small>${f.date ? fmtDate(f.date) : ''}${f.time ? ` ${f.time}` : ''}${f.note ? `${f.date ? ' · ' : ''}${f.note}` : ''}</small>${f.cost ? html`<small><b>${costText(f.cost)}</b> · ${note(f.cost)}</small>` : ''}</span>${pencil('flight', f)}</div>`)}
+  return html`<section class="deal">${list.map(f => html`<div class="placebox">${icon('flight')}<span><strong>${f.from} → ${f.to}</strong><small>${f.date ? fmtDate(f.date) : ''}${f.time ? ` ${f.time}` : ''}${f.note ? `${f.date ? ' · ' : ''}${f.note}` : ''}</small>${priceLines(f, isLive(f))}</span>${pencil('flight', f)}</div>`)}
     ${finder({ found, ref: refs('flight', list), label: T('항공권 찾기', 'Find flights'), when: found?.exact ? ticketDates(found) : '', list })}</section>`;
 }
-export function stayCard(s, note, alone) {
-  return html`<section class="deal"><div class="placebox">${icon('stay')}<span>${alone ? '' : html`<strong>${s.name}</strong>`}<small>${fmtRange(s.checkin, s.checkout)}</small>${s.note ? html`<small>${s.note}</small>` : ''}${s.cost ? html`<small><b>${costText(s.cost)}</b> · ${note(s.cost)}</small>` : ''}</span>${pencil('stay', s)}</div>
+export function stayCard(s, alone) {
+  return html`<section class="deal"><div class="placebox">${icon('stay')}<span>${alone ? '' : html`<strong>${s.name}</strong>`}<small>${fmtRange(s.checkin, s.checkout)}</small>${s.note ? html`<small>${s.note}</small>` : ''}${priceLines(s, isLive(s))}</span>${pencil('stay', s)}</div>
     ${s.options?.length > 1 ? html`<button class="btn" data-act="choose" data-v="${s.id}">${icon('heart')}${isOpen(s) ? T(`후보 ${s.options.length}곳 비교하고 투표`, `Compare and vote on ${s.options.length}`) : T(`후보 ${s.options.length}곳 다시 보기`, `See all ${s.options.length} again`)}</button>` : ''}
     ${finder({ found: findStay(S.trip, s, forSearch()), ref: refs('stay', [s]), label: T('숙소 찾기', 'Find a place'), when: fmtRange(s.checkin, s.checkout), list: [s], extra: html`${s.place?.name ? html`<a class="chip" href="${wayUrl(s.place)}" target="_blank" rel="noopener noreferrer">${icon('nav')}${T('길찾기', 'Directions')}</a>` : ''}${!(s.options?.length > 1) && canEdit() && s.checkin >= now().date && stateOf(S.trip, s) === 'open' ? html`<button class="chip" data-newbed="${s.id}">${icon('plus')}${T('다른 후보 넣기', 'Add another place')}</button>` : ''}` })}</section>`;
 }
@@ -239,17 +240,17 @@ function hero(sticker, small) {
 function before() {
   const t = S.trip, n = now(), left = daysBetween(n.date, t.dates.start);
   const todo = t.bookings.filter(b => !b.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
-  const est = estimate(t, people()), hints = bookingHints();
+  const est = estimate(t, people()), hints = bookingHints(), bar = priceBar('', { quiet: true }); // next to what is booked first: look at the price, then book
   // The day before, and on the day itself while the destination is still in yesterday, the first bookings are at hand.
   const soon = left <= 1 ? neededOn(t, t.dates.start) : [];
   return html`${hero(T(`D-${left}`, `${left} days`), T('같은 하늘 아래', 'to the same sky'))}
   ${needed(soon, T('곧 쓸 예약', 'Bookings you need first'))}
   ${todo.length ? html`<section class="card"><h2>${T('먼저 할 일', 'Do first')}</h2><ul class="todo">${todo.slice(0, 3).map(b => bookingRow(b, n.date))}</ul>
-    ${t.bookings.length > 3 ? html`<button class="more" data-act="bookings">${T(`예약 ${t.bookings.length}개 모두 보기`, `All ${t.bookings.length} bookings`)}</button>` : ''}${hints}</section>` : hints ? html`<section class="card"><h2>${T('예약', 'Bookings')}</h2>${hints}</section>` : ''}
+    ${t.bookings.length > 3 ? html`<button class="more" data-act="bookings">${T(`예약 ${t.bookings.length}개 모두 보기`, `All ${t.bookings.length} bookings`)}</button>` : ''}${hints}${bar}</section>` : hints ? html`<section class="card"><h2>${T('예약', 'Bookings')}</h2>${hints}${bar}</section>` : ''}
   ${whereToSleep()}
   ${t.dateOptions.length ? dates() : ''}
   ${route()}
-  ${est.total ? html`<section class="card tap" data-go="money"><h2>${T('한 사람 예상 비용', 'Estimated per person')}</h2><p class="big">${money(est.total, t.currency, true)}</p>${costBar(est)}${noPrice()}</section>` : ''}`;
+  ${est.total ? html`<section class="card tap" data-go="money"><h2>${T('한 사람 예상 비용', 'Estimated per person')}</h2><p class="big">${money(est.total, t.currency, true)}</p>${costBar(est)}${noPrice()}${todo.length || hints ? '' : bar}</section>` : ''}`;
 }
 function codes(b) {
   const targets = targetsOf(S.trip, b), have = targets.filter(x => receiptOf(S.trip, x));
@@ -354,7 +355,7 @@ function rateText(c, r, home) {
 }
 export function moneyView() {
   const t = S.trip, est = estimate(t, people()), s = settle(t), per = s.total / people(), cap = t.budget?.amount;
-  const plan = html`<section class="card"><h2>${T('한 사람 예상 비용', 'Estimated per person')}</h2><p class="big">${money(est.total, t.currency, true)}</p>${est.total ? costBar(est) : ''}${noPrice()}
+  const plan = html`<section class="card"><h2>${T('한 사람 예상 비용', 'Estimated per person')}</h2><p class="big">${money(est.total, t.currency, true)}</p>${est.total ? costBar(est) : ''}${noPrice()}${priceBar('', { quiet: true })}
     ${cap && canEdit() ? html`<p class="sub">${est.total <= cap ? T(`예산 ${money(cap, t.currency, true)}보다 ${money(cap - est.total, t.currency, true)} 여유 있어요`, `${money(cap - est.total, t.currency, true)} under the ${money(cap, t.currency, true)} budget`) : T(`예산 ${money(cap, t.currency, true)}을 ${money(est.total - cap, t.currency, true)} 넘어요`, `${money(est.total - cap, t.currency, true)} over the ${money(cap, t.currency, true)} budget`)}</p>` : ''}
     ${Object.keys(t.rates || {}).length ? html`<p class="sub">${Object.entries(t.rates).map(([c, r]) => rateText(c, r, t.currency)).join(' · ')}</p>` : ''}</section>`;
   if (!canEdit()) return html`${topbar()}<section class="hero small"><h1>${T('돈', 'Money')}</h1></section>${plan}`;

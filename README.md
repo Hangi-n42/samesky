@@ -12,6 +12,7 @@
    Booked something? Keep the code and what you paid right there. The code comes up on the day you need it, and the payment is part of the settling up.
    On the road, a late start moves the rest of the day in one go, and when rain is likely your plan B comes forward.
    Flights and stays open booking sites with your dates and head count filled in. Come back and one tap marks it booked.
+   Each price says where and when it was read. Before you book, have your AI check them again: only the prices change, and you see how far they moved.
 3. **Keep it.** One photo and one line a day. Afterwards, download cards sized for posts and stories.
 
 ![Share cards in three styles](docs/cards.png)

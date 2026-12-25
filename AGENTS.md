@@ -1,8 +1,10 @@
 # For coding agents
 
-Two very different jobs bring agents here. Pick yours.
+Three very different jobs bring agents here. Pick yours.
 
 **Someone wants a trip planned.** Read [llms.txt](llms.txt) and follow it from start to finish. Do not commit their trip to this repository: it is personal, and trips are stored by the site, not here.
+
+**Someone wants prices checked again** (a request with `id:` lines). Read section 8 of [llms.txt](llms.txt).
 
 **Someone wants this project changed.**
 

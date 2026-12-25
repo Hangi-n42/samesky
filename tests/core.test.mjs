@@ -49,6 +49,7 @@ test('finds the trip in a chat answer', () => {
 test('the one-button page: same in the guide, and its link opens the same trip', async () => {
   const site = 'https://hangi-n42.github.io/samesky/', guide = await readFile(new URL('../llms.txt', import.meta.url), 'utf8');
   assert.ok(guide.includes(PAGE.replace('SITE', site).replace('BUTTON', 'Open the trip in Same Sky')));
+  assert.match(tripPage({ lang: 'ko', title: 'x', prices: [] }, site), /새 가격 보기/);
   const trip = { ...tiny(), title: "A </script> & $' title" }, page = tripPage(trip, site);
   assert.deepEqual(extractTrip(page).trip, trip);
   const els = { trip: { textContent: page.match(/json">([\s\S]*?)<\/script>/)[1] }, name: {}, go: {} };
@@ -436,4 +437,60 @@ test('places to choose from: one is chosen, prices never mix, friends’ edits s
   const day = { date: '2027-05-10' };
   assert.equal(R.hotelAt(now(), day, { type: 'stay', title: 'Check in' }).name, 'Cheap Inn');
   assert.equal(R.hotelAt(now(), day, { type: 'stay', title: 'x', place: { name: 'Elsewhere', lat: 1, lon: 1 } }), null);
+});
+
+test('checking prices again: only prices move, and only like is compared with like', async () => {
+  const { priced, priceRequest, readAnswer, writeOf, drift, overview, trust, noteAfter, failedLook, forOtherDates } = await import('../core/prices.js');
+  const seen = (amount, more) => ({ amount, currency: 'KRW', basis: 'seen', source: 'https://www.kayak.co.kr/x', checked: '2027-01-01', ...more });
+  const file = { ...tiny(), stays: [{ checkin: '2027-05-10', checkout: '2027-05-11', options: [{ name: 'Inn', chosen: true, cost: seen(100000), note: 'Twin room. 100,000 KRW each on Kayak.' }, { name: 'Flat', cost: seen(150000, { offer: 'Whole flat' }) }] }],
+    flights: [{ from: 'ICN', to: 'LIS', date: '2027-05-10', cost: seen(900000), note: 'Direct, 11:30. 1,800,000 KRW for both.' }, { from: 'LIS', to: 'ICN', date: '2027-05-11', note: 'included in the outbound fare' }] };
+  const map = new Map(); merge(map, diffTrip(map, file, 'a')); merge(map, [{ k: 'vote:s1-2~m1', v: { v: 1 }, t: 5, by: 'a' }]);
+  const o = { people: 2, today: '2027-01-05' }, trip = () => toTrip(map), list = priced(trip(), o), id = ref => priced(trip(), o).find(p => p.ref === ref).id;
+  assert.deepEqual(list.map(p => p.ref), ['flight:f1', 'bed:s1-1', 'bed:s1-2'], 'a round trip is one price; open candidates are all asked for');
+  const text = priceRequest(trip(), list, { ...o, tag: 'T', guide: 'G', raw: 'R' });
+  assert.ok(list.every(p => text.includes(p.id)) && /Direct, 11:30/.test(text)); assert.ok(!/900,?000|1,800,000|100,?000/.test(text), 'the old price is not given away');
+  assert.deepEqual(overview(trip(), o), { count: 3, unseen: 0, old: 2, oldest: '2027-01-01', by: null });
+  assert.equal(trust({ cost: { amount: 1, currency: 'KRW', basis: 'seen' } }, o).old, true, 'a price without a date still works');
+
+  const put = (prices, day = o, asked) => { const rows = readAnswer(trip(), { prices }, { ...day, asked }); let t = Math.max(...[...map.values()].map(r => r.t)) + 1; merge(map, rows.map(r => [r.ref, writeOf(r, day)]).filter(x => x[1]).map(([k, w]) => { const v = JSON.parse(JSON.stringify({ ...map.get(k).v, ...w })); return { k, v, t, by: 'a' }; })); return rows; };
+  const row = (ref, amount, more) => ({ id: id(ref), amount, currency: 'KRW', for: 'person', source: 'https://www.trip.com/x', checked: '2027-01-05', same: true, ...more });
+  const before = new Map(map), rows = put([row('flight:f1', 880000, { offer: 'Korean Air 11:30' }), { id: id('bed:s1-1'), failed: 'sold out' }]);
+  assert.equal(rows[0].by, -20000); assert.equal(rows[1].status, 'failed');
+  for (const [k, r] of before) if (!['flight:f1', 'bed:s1-1'].includes(k)) assert.equal(map.get(k), r, k + ' was not touched');
+  let t = trip(); assert.deepEqual(drift(t, t.flights[0].cost, 2), { by: -20000, since: '2027-01-01' }); assert.equal(t.flights[0].note, 'Direct, 11:30.');
+  assert.equal(t.stays[0].cost.amount, 100000); assert.deepEqual(failedLook(t.stays[0]), { on: '2027-01-05', why: 'sold out' });
+  // The first price stays the first; a later success clears the failure.
+  put([row('flight:f1', 910000, { checked: '2027-01-09' }), row('bed:s1-1', 95000, { checked: '2027-01-09' })], { people: 2, today: '2027-01-09' });
+  t = trip(); assert.equal(drift(t, t.flights[0].cost, 2).by, 10000); assert.equal(failedLook(t.stays[0]), null); assert.equal(t.stays[0].note, 'Twin room.');
+  // Not the same thing: a new price, no comparison.
+  for (const more of [{ same: false }, { for: 'group' }, { currency: 'EUR', amount: 550 }]) { const [r] = readAnswer(t, { prices: [row('bed:s1-2', 140000, { checked: '2027-01-09', ...more })] }, { people: 2, today: '2027-01-09' }); assert.equal(r.status, 'new'); assert.equal(r.by, null); assert.equal(r.cost.first, undefined); }
+  const no = (more, why) => { const [r] = readAnswer(t, { prices: [row('bed:s1-2', 140000, more)] }, { people: 2, today: '2027-01-09' }); assert.deepEqual([r.status, r.why], ['failed', why]); };
+  no({ source: undefined }, 'proof'); no({ checked: undefined }, 'proof'); no({ checked: '2027-02-01' }, 'proof'); no({ source: 'https://www.google.com/search?q=x' }, 'proof'); no({ currency: 'USD' }, 'rate'); no({ basis: 'estimate' }, 'guess'); no({ amount: 'about ten' }, 'guess'); no({ amount: 0 }, 'guess');
+  assert.equal(readAnswer(t, { prices: [row('flight:f1', 1, { checked: '2027-01-08' })] }, { people: 2, today: '2027-01-09' })[0].status, 'older');
+  assert.equal(readAnswer(t, { prices: [row('bed:s1-1', 200000, { checked: '2027-01-09' })] }, { people: 2, today: '2027-01-09' })[0].odd, true);
+  // Asked for but left out of the answer.
+  assert.deepEqual(readAnswer(t, { prices: [row('flight:f1', 900000, { checked: '2027-01-09' })] }, { people: 2, today: '2027-01-09', asked: [id('flight:f1'), id('bed:s1-2')] }).map(r => r.status), ['new', 'failed']);
+  // The plan moved on while the AI was looking.
+  const old = row('bed:s1-1', 90000, { checked: '2027-01-09' }), fly = row('flight:f1', 90000, { checked: '2027-01-09' });
+  const s1 = map.get('stay:s1'), f1 = map.get('flight:f1'); let n = 1e14; const set = (k, v) => merge(map, [{ k, v, t: n++, by: 'b' }]);
+  assert.equal(readAnswer(trip(), { prices: [old] }, { people: 3, today: '2027-01-09' })[0].status, 'changed', 'another head count');
+  set('stay:s1', { ...s1.v, checkin: '2027-05-09' }); set('flight:f1', { ...f1.v, booked: 'ICN>LIS@2027-05-10' });
+  assert.deepEqual(readAnswer(trip(), { prices: [old, fly, { id: 'bed:gone|x', amount: 1 }, null, { id: 5 }] }, { people: 2, today: '2027-01-09' }).map(r => r.status), ['changed', 'booked']);
+  assert.deepEqual(priced(trip(), o).map(p => p.ref), ['bed:s1-1', 'bed:s1-2'], 'what is booked is not asked for');
+  assert.deepEqual(priced(trip(), { people: 2, today: '2027-06-01' }), []);
+  // A price somebody else writes later does not inherit the comparison, and new dates make it an estimate.
+  const c = trip().flights[0].cost; assert.equal(drift(trip(), { ...c, amount: c.amount + 1 }, 2), null);
+  const m = forOtherDates(c); assert.deepEqual([m.basis, m.moved, m.first], ['estimate', true, undefined]);
+  assert.equal(noteAfter('가격 확인 못 함: 페이지가 안 열림. 대략 40만 원.', c, 2), undefined); assert.equal(noteAfter('시티택스 2유로는 현장 결제. 1인 90만 원.', { amount: 900000 }, 2), '시티택스 2유로는 현장 결제.');
+  // It survives the round trip through a file, and the example of the guide reads as prices.
+  const again = normalize(toFile(trip())); assert.deepEqual(again.flights[0].cost, c); assert.deepEqual(check(toFile(trip())).errors, []);
+  assert.ok(extractTrip('Here:\n```json\n{"format":"samesky-prices/1","prices":[{"id":"a|b","amount":1}]}\n```').prices); assert.ok(extractTrip('{"prices":[]}').prices);
+});
+test('the site where a price was read is named and comes first', async () => {
+  const { siteOf, findFlight, findStay, tickets } = await import('../core/booking.js');
+  assert.deepEqual(['https://kr.trip.com/a', 'https://www.tripadvisor.com/', 'https://www.google.co.kr/travel/flights?q', 'https://www.google.com/travel/hotels/x', 'https://air-web.myrealtrip.com/', 'https://toyoko-inn.example.jp/a', 'nonsense'].map(u => siteOf(u, 'ko')?.name), ['트립닷컴', 'tripadvisor.com', '구글 항공권', '구글 호텔', '마이리얼트립', 'toyoko-inn.example.jp', undefined]);
+  const cost = u => ({ amount: 1, currency: 'KRW', basis: 'seen', source: u, checked: '2027-01-01' }), o = { people: 2, today: '2027-01-05', lang: 'ko' };
+  const t = normalize({ ...tiny(), flights: [{ from: 'ICN', to: 'FUK', date: '2027-05-10', cost: cost('https://www.kayak.co.kr/x') }, { from: 'FUK', to: 'ICN', date: '2027-05-11' }], stays: [{ name: 'Inn', checkin: '2027-05-10', checkout: '2027-05-11', place: { lat: 33.59, lon: 130.4 }, cost: cost('https://www.agoda.com/x') }] });
+  const f = findFlight(t, tickets(t)[0], o).sites, s = findStay(t, t.stays[0], o).sites;
+  assert.deepEqual([f[0].id, f[0].seen, f[1].id, s[0].id, s[1].id], ['kayak', true, 'google', 'agoda', 'booking']);
 });

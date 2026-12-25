@@ -66,7 +66,7 @@ function readObject(src, at) {
 
 // ---- a stay with candidates ----
 /** What belongs to a place to sleep itself. The rest of a stay (its dates, whether it is booked) holds whichever candidate is chosen. */
-export const BED = ['name', 'place', 'note', 'link', 'cost', 'why', 'style'];
+export const BED = ['name', 'place', 'note', 'link', 'cost', 'why', 'style', 'tried'];
 export const STYLES = ['value', 'location', 'special'];
 /** The stay as it is with one candidate chosen. The candidate is the only source of name, place and price, so they never mix. */
 export function dress(stay, bed) {
@@ -77,10 +77,13 @@ export function dress(stay, bed) {
 
 const unwrap = v => (Array.isArray(v.days) ? v : Object.values(v).find(x => isObj(x) && Array.isArray(x.days)) || v);
 
-/** Pull a trip out of whatever was pasted: raw JSON, a fenced block, a page, or a whole chat answer. */
+/** An answer to "check the prices again" (core/prices.js) is told apart from a trip by its list of prices. */
+const found = v => (Array.isArray(v.days) ? { trip: v } : Array.isArray(v.prices) ? { prices: v } : null);
+
+/** Pull a trip, or new prices, out of whatever was pasted: raw JSON, a fenced block, a page, or a whole chat answer. */
 export function extractTrip(text) {
   const src = String(text || '').replace(/^\uFEFF/, '');
-  try { const v = JSON.parse(src); if (isObj(v)) return { trip: unwrap(v) }; } catch { /* look closer */ }
+  try { const v = JSON.parse(src); if (isObj(v)) return found(unwrap(v)) || { trip: unwrap(v) }; } catch { /* look closer */ }
   let other = null, bad = null, cut = false;
   for (let at = src.indexOf('{'), n = 0; at >= 0 && n < 200; n++) {
     let end = at + 1;
@@ -90,7 +93,7 @@ export function extractTrip(text) {
       end = got.end;
       try {
         const v = unwrap(JSON.parse(got.text));
-        if (Array.isArray(v.days)) return { trip: v };
+        if (found(v)) return found(v);
         other ||= v;
       } catch (e) { bad = e; }
     }
@@ -101,7 +104,7 @@ export function extractTrip(text) {
   return other ? { trip: other } : { error: 'no-json' };
 }
 
-const num = v => {
+export const num = v => {
   if (typeof v !== 'string') return v;
   if (/^\s*(free|무료)\s*$/i.test(v)) return 0;
   if (/\d\s*(천|억|k\b)/i.test(v)) return v; // better asked again than read wrong
@@ -109,7 +112,7 @@ const num = v => {
   const m = v.replace(/,(?=\d{3})/g, '').match(/^[^\d.-]*(-?\d+(?:\.\d+)?)[^\d]*$/);
   return m ? +m[1] : v;
 };
-const asDate = v => {
+export const asDate = v => {
   const m = typeof v === 'string' && v.trim().match(/^(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})(?!\d)/);
   return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : v;
 };
@@ -122,7 +125,7 @@ const asTime = v => {
   if (/오전|am/.test(half) && h === 12) h = 0;
   return h === 24 && m[3] === '00' ? '23:59' : `${String(h).padStart(2, '0')}:${m[3]}`;
 };
-const asLink = v => {
+export const asLink = v => {
   if (typeof v !== 'string') return undefined;
   const s = v.trim().replace(/^\[[^\]]*\]\((\S+?)\)$/, '$1').replace(/^<(.*)>$/, '$1');
   if (/^https?:\/\//i.test(s)) return URL.canParse(s) ? s.replace(/^https?/i, x => x.toLowerCase()) : undefined;
@@ -185,14 +188,18 @@ export function normalize(input, { note = () => {}, taken = new Set(), adopt = (
     o.cost.amount = num(o.cost.amount);
     if (typeof o.cost.currency === 'string') o.cost.currency = o.cost.currency.trim().toUpperCase();
     date(o.cost, 'checked', path + '.cost'); link(o.cost, 'source', path + '.cost');
+    if (o.cost.offer !== undefined && typeof o.cost.offer !== 'string') delete o.cost.offer;
+    if (o.cost.first !== undefined && !(o.cost.first?.amount > 0)) delete o.cost.first;
   };
+  /** The last look at this price failed: { on, why }. */
+  const tried = o => { if (o.tried !== undefined && !isDate(o.tried?.on)) delete o.tried; else if (o.tried) o.tried = { on: o.tried.on, ...(typeof o.tried.why === 'string' ? { why: o.tried.why.slice(0, 300) } : {}) }; };
   /** Exactly one candidate is `chosen`, and the stay shows it. `planned` marks the one the days were timed around, if that is another. */
   const candidates = (s, p) => {
     delete s.pick; delete s.planned;
     const list = s.options = (Array.isArray(s.options) ? s.options : []).map(o => (typeof o === 'string' ? { name: o } : o)).filter(isObj);
     if (!list.length) { delete s.options; return; }
     list.forEach((o, j) => {
-      const q = `${p}.options[${j}]`; place(o, q); cost(o, q); link(o, 'link', q);
+      const q = `${p}.options[${j}]`; place(o, q); cost(o, q); link(o, 'link', q); tried(o);
       o.style = String(o.style ?? '').toLowerCase().trim(); if (!STYLES.includes(o.style)) delete o.style;
     });
     let on = list.find(o => o.chosen === true) || list.find(o => o.name && o.name === s.name);
@@ -261,8 +268,8 @@ export function normalize(input, { note = () => {}, taken = new Set(), adopt = (
       place(it, q); cost(it, q); link(it, 'link', q);
     });
   });
-  t.stays.forEach((s, i) => { if (!isObj(s)) return; const p = `stays[${i}]`; s.checkin = asDate(s.checkin); s.checkout = asDate(s.checkout); place(s, p); cost(s, p); link(s, 'link', p); candidates(s, p); });
-  t.flights.forEach((f, i) => { if (!isObj(f)) return; const p = `flights[${i}]`; date(f, 'date', p); if (f.time !== undefined) f.time = String(asTime(f.time)); for (const k of ['from', 'to']) if (isObj(f[k])) f[k] = f[k].name || f[k].code; cost(f, p); link(f, 'link', p); });
+  t.stays.forEach((s, i) => { if (!isObj(s)) return; const p = `stays[${i}]`; s.checkin = asDate(s.checkin); s.checkout = asDate(s.checkout); place(s, p); cost(s, p); link(s, 'link', p); tried(s); candidates(s, p); });
+  t.flights.forEach((f, i) => { if (!isObj(f)) return; const p = `flights[${i}]`; date(f, 'date', p); if (f.time !== undefined) f.time = String(asTime(f.time)); for (const k of ['from', 'to']) if (isObj(f[k])) f[k] = f[k].name || f[k].code; cost(f, p); link(f, 'link', p); tried(f); });
   t.bookings.forEach((b, i) => { if (!isObj(b)) return; const p = `bookings[${i}]`; date(b, 'due', p); cost(b, p); link(b, 'link', p); });
   t.dateOptions.forEach(o => { if (!isObj(o)) return; o.start = asDate(o.start); o.end = asDate(o.end); o.score = num(o.score); if (!Number.isFinite(o.score)) delete o.score; cost(o, 'dateOptions'); });
   t.sources.forEach((s, i) => { if (!isObj(s)) return; date(s, 'checked', `sources[${i}]`); link(s, 'url', `sources[${i}]`); });

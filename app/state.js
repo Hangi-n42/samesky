@@ -2,7 +2,7 @@
 import * as DB from './db.js';
 import { T, toast, today, lang } from './lib.js';
 import { merge, clock, diffTrip, toTrip, toFile, isPrivate, fitTo, snapshot, tripToValues, restoreRecords } from '../core/records.js';
-import { keysFromSecret, newSecret, b64url, unb64, unb64url, random, linkHash } from '../core/crypto.js';
+import { keysFromSecret, newSecret, b64url, unb64, unb64url, random, linkHash, sha256 } from '../core/crypto.js';
 import { Sync } from '../core/sync.js';
 import { spotsOf, forecastUrl, readForecast, usable, stale } from '../core/weather.js';
 import { demoWeather } from './demo.js';
@@ -103,6 +103,9 @@ export async function createTrip(file, name) {
   DB.persist();
   return linkHash(keys);
 }
+/** The name of a trip in a request for prices: enough to find it again on this device, no use for opening it. */
+export const tagOf = async pub => b64url(await sha256(new TextEncoder().encode('samesky price ' + pub))).slice(0, 16);
+export async function tripByTag(tag) { for (const t of await DB.allTrips().catch(() => [])) if (await tagOf(t.id) === tag) return t; return null; }
 export function openDemo(file, extra) {
   opening++; S.sync?.stop(); S.sync = null;
   S.cur = { id: 'demo', demo: true, keys: { canEdit: true }, device: 'demo', me: 'm1', records: new Map(), events: {}, log: [], uploads: [], kept: [] };
@@ -141,6 +144,11 @@ export function patchAll(list) {
   const c = S.cur, t = clock(c.records);
   apply(list.map(([k, part]) => ({ k, v: onto(k, part), t, by: c.device, who: c.me })), 'edit');
   S.sync?.changed();
+}
+/** Puts back what `parts` changed, field by field, unless someone has changed that field since. */
+export function unpatch(list) {
+  const get = k => S.cur.records.get(k)?.v, eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  patchAll(list.map(([k, part, was]) => [k, Object.fromEntries(Object.keys(part).filter(f => eq(get(k)?.[f], part[f])).map(f => [f, was[f]]))]).filter(([k, p]) => get(k) && Object.keys(p).length));
 }
 export const newId = () => uid();
 export const add = (kind, v) => { const id = uid(); write(`${kind}:${id}`, v); return id; };

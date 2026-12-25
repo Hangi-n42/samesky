@@ -30,6 +30,23 @@ export function airport(text) {
   return codes.length && codes.every(Boolean) && new Set(codes.map(metro)).size === 1 ? codes.at(-1) : null;
 }
 
+// ---- where a price was read ----
+const HOSTS = { google: ['google', '구글 항공권', 'Google Flights'], skyscanner: ['skyscanner', '스카이스캐너', 'Skyscanner'], naver: ['naver', '네이버', 'Naver'], kayak: ['kayak', '카약', 'Kayak'], myrealtrip: ['myrealtrip', '마이리얼트립', 'Myrealtrip'], trip: ['trip', '트립닷컴', 'Trip.com'],
+  expedia: ['expedia', '익스피디아', 'Expedia'], yeogi: ['yeogi', '여기어때', 'Yeogi'], booking: ['booking', '부킹닷컴', 'Booking.com'], airbnb: ['airbnb', '에어비앤비', 'Airbnb'], agoda: ['agoda', '아고다', 'Agoda'], hotels: [null, '호텔스닷컴', 'Hotels.com'],
+  koreanair: [null, '대한항공', 'Korean Air'], flyasiana: [null, '아시아나항공', 'Asiana'], jejuair: [null, '제주항공', 'Jeju Air'], jinair: [null, '진에어', 'Jin Air'], twayair: [null, '티웨이항공', 'T’way'], airbusan: [null, '에어부산', 'Air Busan'], rakuten: [null, '라쿠텐 트래블', 'Rakuten Travel'], jalan: [null, '자란넷', 'Jalan'] };
+/** The site a price was read on: { id, name }. `id` only when we can open a search there. An unknown site goes by its address. */
+export function siteOf(url, lang = 'en') {
+  let host; try { host = new URL(url).hostname.replace(/^(www|m)\./, ''); } catch { return null; }
+  const base = host.match(/([a-z0-9-]+)\.(?:com?\.[a-z]{2}|[a-z]{2,})$/)?.[1], h = Object.hasOwn(HOSTS, base || '') && HOSTS[base];
+  if (base === 'google' && /hotel/.test(url)) return { id: null, name: pick(lang, '구글 호텔', 'Google Hotels') };
+  return h ? { id: h[0], name: pick(lang, h[1], h[2]) } : { id: null, name: host };
+}
+/** The site where the price was read comes first, so that the last look before paying is at the same page. */
+function seenFirst(sites, cost) {
+  const id = cost?.basis === 'seen' && siteOf(cost.source)?.id, at = id ? sites.findIndex(x => x.id === id) : -1;
+  return at < 0 ? sites : [{ ...sites[at], seen: true }, ...sites.filter((_, i) => i !== at)];
+}
+
 // ---- what is booked ----
 /** What `booked` holds: the dates it was booked for, and which candidate if there are several. When the plan moves later, the two no longer match and the site can say so. */
 export const bookedKey = x => (x.checkin ? `${x.checkin}~${x.checkout}${x.pick ? '#' + x.pick : ''}` : `${x.from}>${x.to}@${x.date || ''}`);
@@ -126,7 +143,7 @@ export function findFlight(trip, ticket, { people = 1, today, lang = 'en' }) {
     const compact = d => d.replace(/-/g, '');
     sites.push({ id: 'yeogi', book: true, name: '여기어때', url: `https://www.yeogi.com/flight/international/srp?${q({ tripType: round ? 'RT' : 'OW', seatGrade: 'Y', adtCount: n, chdCount: 0, infCount: 0, sCity1: x.a, eCity1: x.b, date1: compact(x.date), ...(round ? { sCity2: y.a, eCity2: y.b, date2: compact(y.date) } : {}) })}` });
   }
-  return { kind, legs, people: n, exact: true, sites };
+  return { kind, legs, people: n, exact: true, sites: seenFirst(sites, open.flatMap(l => l.parts).find(f => f.cost)?.cost) };
 }
 
 // ---- places to stay ----
@@ -163,7 +180,7 @@ export function findStay(trip, s, { people = 1, today, lang = 'en' }) {
     if (ko) sites.push({ id: 'myrealtrip', name: '마이리얼트립', url: `https://accommodation.myrealtrip.com/union/products?${q({ keyword: c.name, ...dates, adultCount: people, childCount: 0, isDomestic: c.korea, roomCount: 1 })}` },
       { id: 'yeogi', name: '여기어때', url: `https://www.yeogi.com/${c.korea ? `domestic-accommodations?${q({ keyword: c.name, ...dates, personal: people })}` : `overseas-accommodations?${q({ searchType: 'CITY', cityId: c.yeogi, ...dates, personal: people, adults: people, rooms: 1 })}`}` });
   }
-  return { city, area: (ko && c?.name) || city, people, exact: true, sites };
+  return { city, area: (ko && c?.name) || city, people, exact: true, sites: seenFirst(sites, s.cost) };
 }
 
 // ---- the to-do list: a booking is only a title, so what it stands for is read from its words ----

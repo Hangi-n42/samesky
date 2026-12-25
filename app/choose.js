@@ -2,6 +2,7 @@
 import { T, html, icon, safeUrl, fmtRange, money } from './lib.js';
 import { S, canEdit, now } from './state.js';
 import { people, face, costText } from './views.js';
+import { priceBar, priceNote } from './prices.js';
 import { estimate, perPerson } from '../core/format.js';
 import { stateOf, cityOf } from '../core/booking.js';
 import { nearness, extra, votesFor, tally, undecided, offPlan, hotelAt } from '../core/stays.js';
@@ -29,21 +30,22 @@ function verdict(s, open) {
   return top[0].id === s.pick ? T(`고른 숙소가 표도 가장 많아요 (${most}표).`, `The chosen place also has the most votes (${most}).`) : T(`‘${top[0].name}’에 표가 가장 많아요 (${most}표).`, `“${top[0].name}” has the most votes (${most}).`);
 }
 /** One candidate. Price, distance and votes always sit in the same place, so the eye can run down the list. */
-function bed(s, o, { open, booked, note }) {
+function bed(s, o, { open, booked }) {
   const t = S.trip, n = people(), on = o.id === s.pick, edit = canEdit() && open, each = perPerson(t, o.cost, n), more = on ? null : extra(t, s, o, n), km = nearness(t, s, o);
   const likes = votesFor(t, o.id), mine = likes.includes(S.cur.me), rough = o.cost?.basis !== 'seen';
   return html`<li class="${on ? 'on' : ''}"><span class="tags">${on ? html`<i class="picked">${icon('check')}${booked ? T('예약함', 'Booked') : T('고른 숙소', 'Chosen')}</i>` : ''}${STYLE[o.style] ? html`<i>${STYLE[o.style]}</i>` : ''}</span>
     <div class="row name"><strong>${o.name}</strong><b>${each == null ? costText(o.cost) : `${rough ? T('약 ', '~') : ''}${money(each, t.currency, true)}`}</b></div>
     <div class="row"><small>${km != null ? T(`일정까지 보통 ${far(km)}`, `${far(km)} to your plans`) : o.place?.lat == null ? T('위치 모름', 'Location unknown') : ''}</small><small>${each == null ? '' : more == null || Math.abs(more) < 1 ? T('1인, 전체 숙박', 'each, whole stay') : T(`1인 ${signed(more)}`, `${signed(more)} each`)}</small></div>
-    ${o.why ? html`<p>${o.why}</p>` : ''}${!o.cost ? /확인 못|not checked/i.test(o.note || '') ? '' : html`<p class="proof">${T('가격 확인 못 함', 'Price not checked')}</p>` : rough ? '' : html`<p class="proof">${note(o.cost)}</p>`}${rough && o.note ? html`<p class="proof">${o.note}</p>` : ''}
+    ${o.why ? html`<p>${o.why}</p>` : ''}${!o.cost && !o.tried ? /확인 못|not checked/i.test(o.note || '') ? '' : html`<p class="proof">${T('가격 확인 못 함', 'Price not checked')}</p>` : rough && !o.tried && !o.cost?.moved ? '' : html`<p class="proof price">${priceNote(o, open && !booked)}</p>`}${rough && o.note && !(o.tried && /^\s*(가격 확인 못|price not checked)/i.test(o.note)) ? html`<p class="proof">${o.note}</p>` : ''}
     <div class="row do"><button class="vote ${mine ? 'on' : ''}" data-act="like" data-id="${o.id}" aria-pressed="${String(mine)}" aria-label="${T(`${o.name}에 투표`, `Vote for ${o.name}`)}" ${edit ? '' : 'disabled'}>${icon('heart')}${likes.length ? html`<span>${likes.slice(0, 5).map(m => face(m, 'xs'))}</span>` : edit ? T('투표', 'Vote') : ''}</button>
       <span>${edit ? html`<button class="round" data-editbed="${o.id}" aria-label="${T(`${o.name} 고치기`, `Edit ${o.name}`)}">${icon('edit')}</button>` : ''}${safeUrl(o.link) ? html`<a class="btn sm" href="${o.link}" target="_blank" rel="noopener noreferrer" aria-label="${T(`${o.name} 링크 열기`, `Open the link to ${o.name}`)}">${T('보기', 'View')}</a>` : ''}${on ? (booked || !open ? '' : html`<button class="btn sm main" data-tobook>${T('예약하러 가기', 'Go and book')}</button>`) : edit ? html`<button class="btn sm" data-pick="${o.id}">${T('이 숙소로', 'Choose this')}</button>` : ''}</span></div></li>`;
 }
-export function chooser(s, note) {
+export function chooser(s) {
   const t = S.trip, est = estimate(t, people()).total, cap = canEdit() && t.budget?.amount, booked = stateOf(t, s) === 'booked', open = s.checkin >= now().date;
   const { voters } = tally(t, s), group = t.members.length > 1, word = booked ? '' : verdict(s, open);
   return html`<div class="tally"><p>${cityLine(s)}${group && voters ? T(` · ${t.members.length}명 중 ${voters}명 투표`, ` · ${voters} of ${t.members.length} voted`) : ''}</p>${word ? html`<p class="word">${word}</p>` : ''}</div>
-    <ol class="beds">${s.options.map(o => bed(s, o, { open, booked, note }))}</ol>
+    <ol class="beds">${s.options.map(o => bed(s, o, { open, booked }))}</ol>
+    ${priceBar('stay:' + s.id)}
     ${offNote(s)}
     ${canEdit() && open ? html`<button class="btn" data-newbed="${s.id}">${icon('plus')}${T('다른 후보 넣기', 'Add another place')}</button>` : ''}
     <div class="fact"><b>${T('1인 ', '')}${money(est, t.currency, true)}${T('', ' each')}</b><span>${T('고른 숙소로 계산한 여행 전체 비용', 'The whole trip with the chosen place')}${cap ? html` · <span class="${est > cap ? 'hot' : ''}">${est > cap ? T(`예산보다 ${money(est - cap, t.currency, true)} 많아요`, `${money(est - cap, t.currency, true)} over budget`) : T(`예산보다 ${money(cap - est, t.currency, true)} 적어요`, `${money(cap - est, t.currency, true)} under budget`)}</span>` : ''}</span>${noPrice()}</div>

@@ -53,7 +53,7 @@ export function sheet(body, { from, wide, onclose } = {}) {
   d.addEventListener('input', () => { dirty = true; });
   const shut = () => {
     if (closing) return; closing = true;
-    const done = () => { if ($('#toast', d)) document.body.append($('#toast')); d.close(); d.remove(); onclose?.(); };
+    const done = () => { if ($('#toast', d)) ($$('dialog[open]').filter(x => x !== d).at(-1) || document.body).append($('#toast')); d.close(); d.remove(); onclose?.(); };
     if (from?.isConnected) {
       morph(() => { d.style.viewTransitionName = 'none'; from.style.viewTransitionName = 'panel'; done(); }).then(() => { from.style.viewTransitionName = ''; });
     } else if (calm.matches) done();

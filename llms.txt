@@ -19,6 +19,7 @@ This guide works for any assistant. Use what you have: web search, a browser, a 
 5. Check the file
 6. Hand it over
 7. Change it later when asked
+8. Check prices again when asked (a request with a list of `id:` lines: go straight to section 8)
 
 ## 1. Understand the request
 
@@ -73,7 +74,7 @@ How to do it:
 
 - What they asked for comes first. If they want a ryokan, all three are ryokans that differ in price, place or character. If they named one place, use it and leave `options` out.
 - Each must fit this group: enough beds, free on all nights, within the budget or with a `why` that says how far over.
-- `why` is one short sentence with the best thing and the catch: "Two minutes from the station, but the rooms are small". `note` holds the price in words, as for any stay.
+- `why` is one short sentence with the best thing and the catch: "Two minutes from the station, but the rooms are small". `offer` in the `cost` names the room, as for any stay.
 - Look up each price for the exact dates and head count, by the rules in section 3. A candidate you like but could not price may stay in, as an estimate or without `cost`, with a `note` that starts with "Price not checked". Never make a price up so that three look complete.
 - Two good ones are better than three with a filler. If only one fits, write an ordinary stay without `options`.
 - Mark the one you would book `"chosen": true` and build the days around it. The comparison hotel may be one of the three, but does not have to be.
@@ -110,7 +111,7 @@ For a flight or a stay, all of these:
 1. The page showed the exact dates and the right number of people. Read them on the page, not only in the address: sites quietly change what they cannot search.
 2. It is one real offer: this airline and departure time, or this named hotel and room.
 3. `source` is the page you read, with the dates in its address, and `checked` is today.
-4. The `note` of the flight or stay says it in words: "391,800 KRW each, 2 adults, 16 to 21 Feb, Jin Air and Jeju Air, on Kayak".
+4. `offer` in the `cost` names what the price buys, so that the same thing can be found again later: "Jin Air LJ221 07:35, back LJ222 11:20, 15 kg bag", "Twin room, no breakfast, free cancellation". Do not repeat the price there or in the `note`: the site shows the price, the page and the day, and they will change.
 
 For an admission, a pass, a train or a bus, the official fare on the operator's page counts as seen, for the season you travel in.
 
@@ -202,7 +203,7 @@ One JSON object. Fields marked * are required. Leave out what you do not know; d
     { "start": "2027-06-04", "end": "2027-06-13", "score": 86, "chosen": true, "cost": { "amount": 2930000, "currency": "KRW", "basis": "estimate" }, "why": "…" }      cost = flights + stay, per person
   ],
   "flights": [
-    { "from": "ICN", "to": "LIS", "date": "2027-06-04", "time": "11:30", "note": "…", "link": "https://…", "cost": { … } }
+    { "from": "ICN", "to": "LIS", "date": "2027-06-04", "time": "11:30", "note": "…", "link": "https://…", "cost": { "amount": 391800, "currency": "KRW", "basis": "seen", "source": "https://…", "checked": "2026-12-25", "offer": "airline, flight, times, bag" } }
   ],
   "stays": [
     { "name": "…", "checkin": "2027-06-04", "checkout": "2027-06-09", "place": { "name": "…", "lat": 0, "lon": 0 }, "link": "https://…", "note": "…", "cost": { … } }
@@ -294,8 +295,34 @@ The person may paste their current file with a request, or give you an edit link
 - In `options`, `chosen` is what the group picked. Change it only when asked, and never on a stay that has `booked`. Keep candidates people added; fill in what is missing there (`place`, `why`, a price you read).
 - `"planned": true` on one of the `options` means the days were timed around that place, but the group has chosen another since. Work out the way from the new place for those nights: the first stop of each day, the way back, check-in, check-out and the ride to the airport or station. Then remove `planned`.
 - When the dates of a stay change, read the prices of all its `options` again.
+- In a `cost`, `first`, `people` and `moved` are the site's own notes on how a price changed, and `tried` on a flight or stay says the last look failed. Leave them as they are. When you write a new price, write a new `cost` without them and remove `tried`.
 - `booked` on a flight or stay is the group's own mark. Leave it as it is, also when you change the dates: the site then warns them.
 - `alt.was` marks a plan B that is the original stop, swapped out by the group. Leave it as it is.
 - Votes, records, spending and what is ticked off as booked live on the site and survive a change.
 
 With a shell and an edit link: `node tools/samesky.mjs pull "<edit link>" trip.json`, edit, `check`, then `node tools/samesky.mjs push "<edit link>" trip.json`.
+
+## 8. Checking prices again
+
+Before booking, the site hands you a short request: a few flights and stays, each with an `id`, and nothing else of the plan. They want today's prices, not a new plan.
+
+- Read each price on a booking site, by the rules in section 3: exact dates, right number of people, taxes and fees included. Use your browser if you have one.
+- Price the same thing as last time: the same flights, or the same hotel, room and terms. Then write `"same": true`. If the request does not say what it was, or you cannot tell whether it is the same, pick a sensible one, name it in `offer` and write `"same": false`. The site only says "down 20,000" for the same thing.
+- If that flight is gone or the room is sold out, do not fill in another one. Write `failed` with the reason and, if you saw it, what else there was: "Sold out. The cheapest twin left is 142,000 KRW each".
+- If you could not open any booking site, write `failed` for each and say so. The site keeps the earlier price and marks it as not confirmed. Never estimate here, and never send back a price you did not see.
+- Give the amount the way the request asks: per person or for everyone, for the whole stay, in that currency.
+- Copy every `id` and `trip` exactly, letter for letter.
+
+```
+{
+  "format": "samesky-prices/1", "trip": "from the request", "title": "from the request", "lang": "en",
+  "prices": [
+    { "id": "flight:f1|1x2y3z", "amount": 371800, "currency": "KRW", "for": "person", "source": "https://…", "checked": "2027-01-20", "offer": "Jin Air LJ221 07:35, back LJ222 11:20, 15 kg bag", "same": true },
+    { "id": "bed:s1-2|4a5b6c", "failed": "Sold out on these dates" }
+  ]
+}
+```
+
+`source` is the page you read, `checked` is today. A price without both is not accepted.
+
+Hand it over as in section 6: with a shell `node tools/samesky.mjs page prices.json`, or make the same page (B) with this JSON in place of TRIP and a button that says "See the new prices" ("새 가격 보기"). Tell them: press it in the browser where you use the trip. Chat only: the JSON in one ```json code block; they copy it and press "Add what I copied" ("복사한 답 넣기"). Then say in one or two sentences what went up or down and what you could not read.

@@ -21,6 +21,7 @@ Making the trip
   check    trip.json            problems to fix before sharing
   pack     trip.json            a link that carries the whole plan (works without a network)
   page     trip.json [open-trip.html]   a small page with one button that opens the trip (no network needed)
+  page     prices.json                  the same for new prices (llms.txt, section 8)
   publish  trip.json            puts it online, encrypted; prints an edit link and a view link
   pull     "<edit link>" [out.json]
   push     "<edit link>" trip.json      sends a changed plan; votes, records and spending stay
@@ -58,6 +59,12 @@ function report(trip) {
   for (const e of errors) console.error(`ERROR   ${e.path || '(file)'}: ${e.message}`);
   for (const w of warnings) console.error(`warning ${w.path}: ${w.message}`);
   return errors.length;
+}
+/** What the site would not accept in an answer to "check prices again" (llms.txt, section 8). */
+function priceProblems({ trip, prices }) {
+  const out = trip ? [] : ['ERROR   trip: Copy it from the request.'];
+  prices.forEach((p, i) => { if (!/^(flight|stay|bed):.+\|/.test(p?.id || '')) out.push(`ERROR   prices[${i}].id: Copy it exactly from the request.`); else if (!p.failed && !(p.amount > 0 && /^[A-Z]{3}$/.test(p.currency || '') && /^https?:/.test(p.source || '') && isDate(p.checked))) out.push(`ERROR   prices[${i}]: Needs amount, currency, source and checked, or "failed" with the reason.`); });
+  return out;
 }
 async function send(keys, trip, base) {
   const { trip: t, sync } = base || await connectOnce(keys, { device: b64url(random(6)), relays: keys.relays || relays });
@@ -130,11 +137,11 @@ const commands = {
     print(`OK. ${trip.days.length} days, about ${Math.round(e.total).toLocaleString('en')} ${trip.currency} per person.`);
   },
   async page() {
-    const trip = await load(args[0]);
-    if (report(trip)) fail('Fix the errors first.');
-    const out = args[1] || 'open-trip.html';
+    const { prices } = args[0] ? extractTrip(await readFile(args[0], 'utf8')) : {}, trip = prices || await load(args[0]);
+    if (prices) { const bad = priceProblems(prices); if (bad.length) fail(bad.join('\n')); } else if (report(trip)) fail('Fix the errors first.');
+    const out = args[1] || (prices ? 'new-prices.html' : 'open-trip.html');
     await writeFile(out, tripPage(trip, site));
-    print(`Wrote ${out}. Give this file to the person: opening it and pressing its button opens the trip.`);
+    print(`Wrote ${out}. Give this file to the person: opening it and pressing its button ${prices ? 'shows the new prices' : 'opens the trip'}.`);
   },
   async pack() {
     const trip = await load(args[0]);

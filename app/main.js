@@ -4,11 +4,13 @@ import { S, canEdit, me, now, phase } from './state.js';
 import { setSky, hourOf } from './sky.js';
 import * as V from './views.js';
 import { chooser, atHotel, signed, ro } from './choose.js';
+import * as P from './prices.js';
 import { deck, draw, toBlob, zip, SIZES, STYLES } from './cards.js';
 import { demoData } from './demo.js';
 import { check, extractTrip, normalize, estimate, ITEM_TYPES, BED, addDays } from '../core/format.js';
 import { keysFromHash, linkHash, unpackLink } from '../core/crypto.js';
 import { swapped } from '../core/weather.js';
+import { priceRequest, readAnswer, writeOf, forOtherDates } from '../core/prices.js';
 import { shiftDay, changesOf } from '../core/shift.js';
 import { kindOf } from '../core/records.js';
 import { RELAYS } from '../core/sync.js';
@@ -171,22 +173,36 @@ function promptText() {
   ].filter(x => x !== false).join('\n');
 }
 const asked = { get: () => { try { return JSON.parse(localStorage.getItem('asked')); } catch { return null; } }, set: v => { try { v ? localStorage.setItem('asked', JSON.stringify(v)) : localStorage.removeItem('asked'); } catch { /* private window */ } } };
-function handOver() {
-  const text = promptText(), q = encodeURIComponent(text);
-  let sent = false;
-  const d = sheet(html`<h2>${T('쓰던 AI를 골라 주세요', 'Which AI do you use?')}</h2><p>${T('부탁할 말은 다 적어 뒀어요. 열리면 보내기만 누르세요. 칸이 비어 있으면 붙여 넣으면 돼요.', 'Your request is written. Just press send. If the box comes up empty, paste: it is already copied.')}</p>
-    <div class="llms"><a class="btn main" data-sent target="_blank" rel="noopener" href="https://claude.ai/new?q=${q}">Claude</a><a class="btn main" data-sent target="_blank" rel="noopener" href="https://chatgpt.com/?q=${q}">ChatGPT</a><button class="btn" data-sent data-copy>${icon('copy')}${T('다른 AI에 쓰게 복사', 'Copy for another AI')}</button></div>
-    <details><summary>${T('AI에게 보낼 말 보기', 'See the request')}</summary><pre class="prompt">${text}</pre></details>`, { onclose: () => { if (sent && landing) start(); } });
-  navigator.clipboard?.writeText(text).catch(() => {});
+/** The buttons that open an AI with the request already typed. A very long request does not fit in an address, so it is only copied. */
+function aiButtons(text) {
+  const q = encodeURIComponent(text), fits = q.length < 7000, to = u => (fits ? `${u}?q=${q}` : u);
+  return html`${fits ? '' : html`<p>${T('부탁할 말이 길어서 복사해 뒀어요. AI가 열리면 붙여 넣어 주세요.', 'The request is long, so it is copied for you. Paste it when your AI opens.')}</p>`}
+    <div class="llms"><a class="btn main" data-sent target="_blank" rel="noopener" href="${to('https://claude.ai/new')}">Claude</a><a class="btn main" data-sent target="_blank" rel="noopener" href="${to('https://chatgpt.com/')}">ChatGPT</a><button class="btn" data-sent data-copy>${icon('copy')}${T('다른 AI에 쓰게 복사', 'Copy for another AI')}</button></div>
+    <details><summary>${T('AI에게 보낼 말 보기', 'See the request')}</summary><pre class="prompt">${text}</pre></details>`;
+}
+function onSent(d, text, sent) {
   $('[data-copy]', d).onclick = () => copy(text);
-  d.addEventListener('click', e => { if (e.target.closest('[data-sent]')) { sent = true; asked.set({ to: draft.to, text }); setTimeout(() => d.isConnected && d.shut(), 500); } });
+  d.addEventListener('click', e => { const b = e.target.closest('[data-sent]'); if (!b) return; if (b.href) navigator.clipboard?.writeText(text).catch(() => {}); sent(); setTimeout(() => d.isConnected && d.shut(), 500); });
+}
+function handOver() {
+  const text = promptText();
+  let sent = false;
+  const d = sheet(html`<h2>${T('쓰던 AI를 골라 주세요', 'Which AI do you use?')}</h2><p>${T('부탁할 말은 다 적어 뒀어요. 열리면 보내기만 누르세요. 칸이 비어 있으면 붙여 넣으면 돼요.', 'Your request is written. Just press send. If the box comes up empty, paste: it is already copied.')}</p>${aiButtons(text)}`, { onclose: () => { if (sent && landing) start(); } });
+  onSent(d, text, () => { sent = true; asked.set({ to: draft.to, text }); });
 }
 
 /** One tap: take the answer the person just copied. Opens the full sheet when the clipboard is out of reach or holds something else. */
 async function fromClipboard(onto) {
   let text;
   try { text = await navigator.clipboard.readText(); } catch { return paste({ onto }); }
+  const { prices } = await readText(text); if (prices) return takePrices(prices);
   paste({ text, onto });
+}
+
+/** What a pasted text holds, also when it is a page or a link that carries it packed. */
+async function readText(raw) {
+  const m = raw.match(/#i=[\w-]+/), packed = m && await unpackLink(m[0]).catch(() => null);
+  return { ...extractTrip(packed || raw), m, packed };
 }
 
 /** Takes a file, a pasted chat answer or an import link; says what is wrong in words that can go back to the LLM. */
@@ -204,8 +220,8 @@ function paste({ text = '', onto } = {}) {
       found.innerHTML = html`<div class="bad"><strong>${T('이건 AI에게 보낼 말이에요', 'This is the request, not the answer')}</strong><p>${T('AI에게 보낸 뒤, AI가 준 답을 복사해 오세요.', 'Send it to your AI, then copy what it answers.')}</p></div>`;
       return;
     }
-    const m = raw.match(/#i=[\w-]+/), packed = m && await unpackLink(m[0]).catch(() => null);
-    let { trip, error } = extractTrip(packed || raw);
+    let { trip, prices, error, m, packed } = await readText(raw);
+    if (prices) { d.close(); d.remove(); return takePrices(prices); }
     // An AI with a network of its own answers with a finished trip's link instead of a plan.
     const link = !onto && !trip && (raw.match(/#(e=[\w-]{43}(?:&r=[\w%.:,-]+)?)/) || raw.match(/#(v=[\w-]{86}(?:&r=[\w%.:,-]+)?)/));
     if (link) {
@@ -274,7 +290,7 @@ const demoOnly = () => toast(T('예시에서는 공유와 저장을 하지 않�
 const findItem = id => { for (const d of S.trip.days) { const it = d.items.find(i => i.id === id); if (it) return { it, d }; } return {}; };
 function costNote(c) {
   if (!c) return '';
-  return c.basis === 'seen' ? html`${T(`${c.checked ? fmtDate(c.checked) + '에 ' : ''}확인한 값`, `Seen${c.checked ? ' on ' + fmtDate(c.checked) : ''}`)}${safeUrl(c.source) ? html` · <a href="${c.source}" target="_blank" rel="noopener noreferrer">${T('출처', 'source')}</a>` : ''}` : T('어림한 값이에요. 예약 전에 확인하세요.', 'An estimate. Check before booking.');
+  return c.basis === 'seen' ? P.evidence(c) : T('어림한 값이에요. 예약 전에 확인하세요.', 'An estimate. Check before booking.');
 }
 function detail(id, from) {
   const { it, d: day } = findItem(id); if (!it) return;
@@ -544,7 +560,7 @@ const stayOf = id => part('stay:' + id);
 function choose(id) {
   if (!stayOf(id)) return;
   const d = sheet(html`<h2>${T('어디서 잘까요?', 'Where to sleep?')}</h2><div id="list" class="choose"></div>`);
-  live(d, () => { const s = stayOf(id); return s?.options ? chooser(s, costNote) : T('이 숙소는 계획에서 빠졌어요.', 'This stay is no longer in the plan.'); });
+  live(d, () => { const s = stayOf(id); return s?.options ? chooser(s) : T('이 숙소는 계획에서 빠졌어요.', 'This stay is no longer in the plan.'); });
   d.addEventListener('click', e => {
     const b = e.target.closest('[data-pick],[data-tobook],[data-editbed]'); if (!b) return;
     if (b.dataset.pick) pick(id, b.dataset.pick);
@@ -657,7 +673,7 @@ function stays(id, todo) {
   const only = todo && new Set(partsOf(coveredBy(S.trip, todo)).map(refOf));
   const body = () => {
     const t = S.trip, show = x => !only || only.has(refOf(x));
-    return html`${id ? '' : tickets(t).filter(k => k.some(l => l.parts.some(show))).map(k => V.ticketCard(k, costNote))}${t.stays.filter(s => (id ? s.id === id : show(s))).map(s => V.stayCard(s, costNote, !!id))}`;
+    return html`${P.priceBar(id ? 'stay:' + id : todo ? 'booking:' + todo.id : '')}${id ? '' : tickets(t).filter(k => k.some(l => l.parts.some(show))).map(k => V.ticketCard(k))}${t.stays.filter(s => (id ? s.id === id : show(s))).map(s => V.stayCard(s, !!id))}`;
   };
   const d = sheet(html`<h2>${id ? part('stay:' + id).name : todo ? todo.title : T('항공과 숙소', 'Flights and stays')}</h2><div id="list" class="deals"></div><p class="fine">${T('인원은 모두 어른으로 찾아요. 가격과 조건은 예약 사이트에서 확인하세요.', 'Everyone is searched as an adult. Check price and terms on the booking site.')}</p>`);
   live(d, body);
@@ -692,8 +708,73 @@ function changePart(ref) {
     if (v.link && !safeUrl(v.link)) return bad(T('링크는 http로 시작해야 해요', 'Links start with http'));
     if (bed ? !x.options && !v.name : !v.from || !v.to) return bad(T('빈칸을 채워 주세요', 'Fill in the empty box'));
     if (bed && v.checkout <= v.checkin) return bad(T('체크아웃은 체크인보다 뒤여야 해요', 'Check-out must be after check-in'));
-    M.patch(ref, v, x); d.shut(); toast(T('저장했어요', 'Saved'));
+    const same = bed ? v.checkin === x.checkin && v.checkout === x.checkout : ['from', 'to', 'date'].every(k => v[k] === x[k]), whole = bed ? [] : (tickets(S.trip).find(t => t.some(l => l.parts.includes(x))) || []).flatMap(l => l.parts);
+    // A price belongs to its dates. For new ones it is only a hint, for every candidate and for the whole ticket.
+    const hold = same ? [] : bed ? (x.options ? x.options.map(o => ['bed:' + o.id, o]) : [[ref, x]]) : whole.map(f => ['flight:' + f.id, f]);
+    M.patch(ref, v, x);
+    const stale = hold.filter(([, o]) => o.cost?.basis === 'seen'); M.patchAll(stale.map(([k, o]) => [k, { cost: forOtherDates(o.cost) }]));
+    d.shut(); toast(stale.length ? T('저장했어요. 가격은 바꾸기 전 날짜의 값이에요.', 'Saved. The price is still for the old dates.') : T('저장했어요', 'Saved'), stale.length ? { action: T('가격 다시 확인', 'Check again'), run: () => askPrices(bed ? ref : '') } : {});
   };
+}
+
+// ---------- checking prices again ----------
+/** What is checked, the AI to send it to, and the place to bring the answer back to: all in one sheet. */
+async function askPrices(scope = '') {
+  const list = P.inScope(scope); if (!list.length || !canEdit()) return;
+  const wait = P.pending.get(), o = P.opts(), tag = S.cur.demo ? 'demo' : await M.tagOf(S.cur.id);
+  const text = priceRequest(S.trip, list, { people: o.people, lang, tag, guide: `${BASE}llms.txt`, raw: 'https://raw.githubusercontent.com/Hangi-n42/samesky/main/llms.txt' });
+  const back = html`<div class="sharebox"><strong>${T('AI의 답이 왔나요?', 'Has your AI answered?')}</strong><p>${T('답에 버튼이 있으면 그것만 누르세요. 글로만 답했다면 복사한 뒤 아래를 누르세요.', 'If the answer has a button, just press it. If it is only text, copy it and press this.')}</p><button class="btn big" data-paste>${icon('paste')}${T('복사한 답 넣기', 'Add what I copied')}</button></div>`;
+  const ask = html`<p>${T('AI가 예약 사이트에서 지금 가격을 보고 와요. 일정, 투표, 예약 내역은 바뀌지 않아요.', 'Your AI reads today’s prices on booking sites. Days, votes and bookings do not change.')}</p>
+    <ul class="asklist">${list.map(p => html`<li>${icon(p.stay ? 'stay' : 'flight')}<span><strong>${P.titleOf(p)}</strong><small>${P.whenOf(p)}</small></span></li>`)}</ul>
+    ${S.cur.demo ? html`<p>${T('지어낸 여행이라 AI에게 보내지 않아요. 답이 오면 어떻게 되는지 볼 수 있어요.', 'This trip is made up, so nothing is sent. You can see what happens when an answer arrives.')}</p><button class="btn main big" data-try>${T('예시 답 받아 보기', 'Try an example answer')}</button>` : aiButtons(text)}`;
+  const d = sheet(html`<h2>${T('가격 다시 확인', 'Check prices again')}</h2>${S.cur.demo ? ask : wait ? html`${back}<h3>${T('다시 부탁하기', 'Ask again')}</h3>${ask}` : html`${ask}${back}`}`);
+  if (S.cur.demo) { $('[data-try]', d).onclick = () => { d.close(); d.remove(); takePrices(exampleAnswer(list, o)); }; return; }
+  onSent(d, text, () => { P.pending.set(list.map(p => p.id)); redraw(); });
+  $('[data-paste]', d).onclick = () => { d.close(); d.remove(); fromClipboard(true); };
+}
+/** Draws the page and open lists again after something that is not part of the trip has changed. */
+const redraw = () => { lists.forEach(l => l.d.isConnected && l.fill()); if (S.trip && !landing) { const y = scrollY; paint(); scrollTo(0, y); } };
+/** For the example trip only: one price down, one up, one that could not be read. */
+function exampleAnswer(list, o) {
+  return { prices: list.map((p, i) => (i === list.length - 1 && i ? { id: p.id, failed: T('예시: 이 날짜에는 방이 보이지 않았어요', 'Example: no room shown for these dates') }
+    : { id: p.id, amount: Math.round((p.x.cost?.amount || 100) * (i % 2 ? 1.06 : 0.97)), currency: p.x.cost?.currency || S.trip.currency, for: p.x.cost?.for, source: p.stay ? 'https://www.booking.com/' : 'https://www.kayak.com/', checked: o.today, same: true })) };
+}
+/** New prices have arrived, by the AI's button or by pasting. Finds the trip they are for, shows them, and changes nothing before a press. */
+async function takePrices(answer) {
+  if (answer.prices.some(p => p?.checked === 'YYYY-MM-DD')) { if (landing && !$('.ask')) await start(); return toast(T('복사된 건 AI에게 보낼 말이에요. AI가 준 답을 복사해 오세요.', 'That is the request, not the answer. Copy what your AI replied.'), { ms: 5000 }); }
+  const read = () => readAnswer(S.trip, answer, { ...P.opts(), asked: P.pending.get()?.ids });
+  if (landing || !S.trip || !M.ready() || (!read().length && answer.trip && !S.cur.demo && await M.tagOf(S.cur.id) !== answer.trip)) {
+    const t = typeof answer.trip === 'string' && await M.tripByTag(answer.trip);
+    if (!t) return strayPrices(answer);
+    $$('dialog[open]').forEach(d => { d.close(); d.remove(); });
+    await openSaved(t.id);
+    if (!S.trip || !M.ready()) return;
+  }
+  if (!canEdit()) return toast(T('보기 전용 링크라서 가격을 바꿀 수 없어요', 'This is a view link, so prices cannot be changed'));
+  const rows = read(), off = new Set(rows.filter(r => r.odd).map(r => r.ref));
+  if (!rows.length) return toast(T('이 여행의 항공권이나 숙소와 맞는 가격이 없어요', 'None of these prices belong to this trip'), { ms: 5000 });
+  const d = sheet(html`<h2>${T('새 가격이 왔어요', 'New prices are here')}</h2><p>${T('가격만 바뀌고 일정, 투표, 예약 내역은 그대로예요.', 'Only prices change. Days, votes and bookings stay.')}</p><div id="list"></div>`);
+  const jobs = () => read().map(r => ({ r, part: off.has(r.ref) ? null : writeOf(r, P.opts()) })).filter(x => x.part);
+  live(d, () => {
+    const now_ = read(), todo = jobs(), n = todo.filter(x => x.r.status === 'new').length;
+    return html`${P.answerRows(now_, off)}${todo.length ? html`<button class="btn main big" data-apply>${n ? T(`가격 ${n}개 바꾸기`, `Update ${n} price${n > 1 ? 's' : ''}`) : T('확인 못 함으로 표시하기', 'Mark as not confirmed')}</button>` : html`<button class="btn main big" data-close>${T('확인했어요', 'Got it')}</button>`}`;
+  });
+  d.addEventListener('change', e => { const ref = e.target.dataset.row; if (!ref) return; e.target.checked ? off.delete(ref) : off.add(ref); lists.find(l => l.d === d)?.fill(); d.clean(); $(`[data-row="${ref}"]`, d)?.focus(); });
+  d.addEventListener('click', e => {
+    if (!e.target.closest('[data-apply]')) return;
+    const before = estimate(S.trip, V.people()).total, todo = jobs(), done = todo.map(({ r, part }) => { const was = S.cur.records.get(r.ref)?.v || {}; return [r.ref, part, Object.fromEntries(Object.keys(part).map(k => [k, was[k]]))]; }), n = todo.filter(x => x.r.status === 'new').length, ids = P.pending.get()?.ids;
+    P.pending.set(null); M.patchAll(done);
+    const by = estimate(S.trip, V.people()).total - before;
+    d.close(); d.remove();
+    if (!$$('dialog[open]').length) stays();
+    toast(n ? T(`가격 ${n}개를 바꿨어요${Math.abs(by) >= 1 ? `. 예상 비용 1인 ${signed(by)}` : ''}`, `${n} price${n > 1 ? 's' : ''} updated${Math.abs(by) >= 1 ? `, ${signed(by)} each in total` : ''}`) : T('확인 못 함으로 표시했어요. 예전 가격은 그대로예요.', 'Marked as not confirmed. The earlier prices stay.'), { action: T('되돌리기', 'Undo'), ms: 10000, run: () => { M.unpatch(done); if (ids) P.pending.set(ids); redraw(); } });
+  });
+}
+/** The AI opened another browser than the one that holds the trip. Nothing is lost: the prices can be carried over by hand. */
+async function strayPrices(answer) {
+  if (landing) await start();
+  const d = sheet(html`<h2>${T('새 가격이 왔는데, 이 브라우저에는 그 여행이 없어요', 'New prices, but the trip is not in this browser')}</h2><p>${T('여행은 다른 브라우저에 있어요. 가격을 복사한 뒤, 여행이 열리는 브라우저에서 ‘가격 다시 확인’의 ‘복사한 답 넣기’를 누르세요.', 'The trip lives in another browser. Copy the prices, open the trip where you usually do, and press “Check prices again”, then “Add what I copied”.')}</p><button class="btn main big" data-copy>${icon('copy')}${T('새 가격 복사', 'Copy the new prices')}</button>`);
+  $('[data-copy]', d).onclick = () => copy(JSON.stringify(answer));
 }
 function askAi(wish = '') {
   const d = sheet(html`<h2>${T('무엇을 바꿀까요?', 'What should change?')}</h2><textarea class="paste" rows="3" placeholder="${T('셋째 날을 더 느긋하게. 저녁은 해산물로.', 'Make day three slower. Seafood for dinner.')}" aria-label="${T('바꿀 내용', 'Request')}">${wish}</textarea>
@@ -785,7 +866,7 @@ function studio() {
 
 // ---------- taps ----------
 const ACTS = {
-  trips: () => { history.pushState({}, '', BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), find: b => stays(null, part('booking:' + b.dataset.v)), ai: () => askAi(), choose: b => choose(b.dataset.v), history: history_, sources, settings, studio,
+  trips: () => { history.pushState({}, '', BASE); start(); }, share: () => share(), bookings, packing, phrases, stays: () => stays(), find: b => stays(null, part('booking:' + b.dataset.v)), ai: () => askAi(), choose: b => choose(b.dataset.v), prices: b => askPrices(b.dataset.v), history: history_, sources, settings, studio,
   spend: () => spend(), additem: () => editItem(), paste: () => { keepDraft(); paste(); }, clip: () => fromClipboard(), again: () => { asked.set(null); keepDraft(); start(); }, record: b => record(+b.dataset.day), late: b => late(+b.dataset.day), swap: b => swap(b.dataset.id), keepplan: b => M.keepPlan(b.dataset.id), tick: b => tick(b.dataset.k),
   like: b => { if (!canEdit()) return; const k = `vote:${b.dataset.id}~${S.cur.me}`; if (!S.cur.me) return ($$('dialog[open]').forEach(d => { d.close(); d.remove(); }), greeted = false, welcome()); const on = S.cur.records.get(k)?.v; M.write(k, on ? null : { v: 1 }); },
   phase: b => { S.demoPhase = b.dataset.v; S.view = 'home'; S.day = null; morph(paint); }, lang: () => { keepDraft(); setLang(lang === 'ko' ? 'en' : 'ko'); location.reload(); },
@@ -836,15 +917,17 @@ async function openSaved(id) {
   const { keysFromSecret } = await import('../core/crypto.js');
   const keys = t.secret ? await keysFromSecret(t.secret) : { ...t.view, canEdit: false };
   history.pushState({ view: 'home' }, '', linkHash(keys, { relays: t.relays }));
-  route();
+  await route();
 }
 
 async function route() {
   const h = location.hash; greeted = false;
   if (h === '#demo') { landing = false; const { file, extra } = await demoData(); await M.closeTrip(); M.openDemo(file, extra); return morph(paint); }
   if (h.startsWith('#i=')) {
+    const text = await unpackLink(h).catch(() => null), { prices } = text ? extractTrip(text) : {};
+    if (prices) { history.replaceState({}, '', BASE); landing = true; return takePrices(prices); }
     await start();
-    try { const text = await unpackLink(h); history.replaceState({}, '', BASE); return paste({ text }); } catch { toast(T('링크가 잘렸어요. 전체를 다시 복사해 주세요.', 'That link was cut off. Copy all of it.')); return; }
+    try { if (!text) throw 0; history.replaceState({}, '', BASE); return paste({ text }); } catch { toast(T('링크가 잘렸어요. 전체를 다시 복사해 주세요.', 'That link was cut off. Copy all of it.')); return; }
   }
   const keys = await keysFromHash(h);
   if (!keys) { await start(); if (h.length > 3) toast(T('링크가 올바르지 않아요. 전체를 다시 복사해 주세요.', 'That link is not complete. Copy all of it.')); return; }

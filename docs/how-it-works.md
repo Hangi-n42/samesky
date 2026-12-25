@@ -43,6 +43,14 @@ Left out because they did not fill in correctly when tried (December 2026): NOL 
 
 The code, a note and what was paid are kept in a `receipt` record for that booking (`core/receipts.js`). It is always private: it goes only into the document that needs the edit link, it is never part of a trip file or of what an AI gets, and older copies of the site hide it too because it carries the `private` mark. The money is an ordinary spending record with the same id as the receipt, so it exists once, whichever screen changes it. "Save as a file" does include all of this, because it is a full backup.
 
+## Checking prices again
+
+The site reads no prices itself. It says where and when each one was read, and after three days suggests another look. "Check prices again" writes a request for the person's own AI (`core/prices.js`): places, dates, head count and which flight or room it was. It does not contain the old prices, so that they cannot simply be repeated, nor the budget, the names or the trip's link. The trip is named by a hash that only a device holding the trip can match.
+
+The answer comes back as a button (`#i=`) or as copied text and is shown before anything is written. It can only change the price of a flight, a stay or a candidate, one record each, so what friends edited meanwhile stays. Every line carries a short mark of the dates, the place and the number of people: if any of these changed since, the price is left out. What is booked is neither asked for nor changed.
+
+"Down 20,000" appears only when the AI says it is the same flight or room and the currency, the head count and per person or for all are the same too. `cost.first` keeps the first price together with the one it was compared with, so writing another price by hand ends the comparison. A price that could not be read leaves the old one and stores `tried` with the reason. Moving a date turns the price into an estimate. The booking button opens the site where the price was read.
+
 ## Choosing where to sleep
 
 The hotel used to compare dates is only a ruler; the group picks the real one from up to three candidates, or adds its own. Each candidate is a `bed` record and the stay only says which one is chosen (`pick`), so two people adding or choosing at the same moment never end up with the name of one place and the price of another. Everything that reads a stay (budget, booking links, the day view) sees the chosen one. Votes are ordinary `vote` records; the most votes never choose by themselves. `core/stays.js` does the sums.
